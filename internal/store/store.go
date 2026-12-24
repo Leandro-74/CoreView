@@ -1,0 +1,394 @@
+// Package store persists devices, enrollments, settings, and reports
+// in a single SQLite database (WAL mode, one writer connection).
+//
+// Only hashes of secrets are stored. Pairing codes expire and are
+// single-use; redeeming a code and creating the device happen in one
+// transaction.
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	_ "modernc.org/sqlite"
+
+	"coreview/internal/protocol"
+)
+
+var (
+	ErrNotFound      = errors.New("not found")
+	ErrRevoked       = errors.New("device revoked")
+	ErrEnrollmentBad = errors.New("invalid or expired enrollment")
+	ErrDuplicateKey  = errors.New("duplicate device key")
+)
+
+const settingInterval = "report_interval_seconds"
+
+type Store struct {
+	db *sql.DB
+}
+
+// Device is a registered agent identity.
+type Device struct {
+	ID           string
+	Name         string
+	PublicKeyB64 string
+	Fingerprint  string
+	CreatedAt    time.Time
+	RevokedAt    *time.Time
+	LastSeenAt   *time.Time
+}
+
+type LatestReport struct {
+	DeviceID   string
+	IngestedAt time.Time
+	Report     protocol.Report
+}
+
+func Open(path string) (*Store, error) {
+	// Single connection: SQLite allows one writer; serializing writes
+	// here avoids "database is locked" under concurrent ingest.
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	for _, pragma := range []string{
+		"PRAGMA journal_mode=WAL",
+		"PRAGMA busy_timeout=5000",
+		"PRAGMA foreign_keys=ON",
+		"PRAGMA synchronous=NORMAL",
+	} {
+		if _, err := db.Exec(pragma); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("%s: %w", pragma, err)
+		}
+	}
+	s := &Store{db: db}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) migrate() error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS devices (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			public_key_b64 TEXT NOT NULL UNIQUE,
+			fingerprint TEXT NOT NULL UNIQUE,
+			created_at TEXT NOT NULL,
+			revoked_at TEXT
+		)`,
+		`CREATE TABLE IF NOT EXISTS enrollments (
+			id TEXT PRIMARY KEY,
+			code_hash TEXT NOT NULL UNIQUE,
+			expires_at TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			used_at TEXT,
+			device_id TEXT
+		)`,
+		`CREATE TABLE IF NOT EXISTS settings (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS reports (
+			device_id TEXT NOT NULL REFERENCES devices(id),
+			boot_id TEXT NOT NULL,
+			agent_start_id TEXT NOT NULL,
+			seq INTEGER NOT NULL,
+			collected_at TEXT,
+			ingested_at TEXT NOT NULL,
+			uptime_seconds INTEGER NOT NULL,
+			cpu_percent REAL,
+			memory_percent REAL,
+			disk_percent REAL,
+			disk_total_bytes INTEGER,
+			disk_used_bytes INTEGER,
+			network_rx_bytes INTEGER,
+			network_tx_bytes INTEGER,
+			battery_percent REAL,
+			load_avg_1 REAL,
+			UNIQUE(device_id, boot_id, agent_start_id, seq)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_reports_device_ingested
+			ON reports(device_id, ingested_at DESC)`,
+	}
+	for _, q := range stmts {
+		if _, err := s.db.Exec(q); err != nil {
+			return err
+		}
+	}
+	_, err := s.db.Exec(
+		`INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)`,
+		settingInterval, fmt.Sprint(protocol.DefaultIntervalSecond))
+	return err
+}
+
+// CreateEnrollment stores only the hash of a pairing code.
+func (s *Store) CreateEnrollment(codeHash string, ttl time.Duration) (id string, expiresAt time.Time, err error) {
+	id = uuid.NewString()
+	now := time.Now().UTC()
+	expiresAt = now.Add(ttl)
+	_, err = s.db.Exec(
+		`INSERT INTO enrollments(id, code_hash, expires_at, created_at) VALUES(?, ?, ?, ?)`,
+		id, codeHash, expiresAt.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+	return id, expiresAt, err
+}
+
+// RedeemEnrollment atomically consumes a pairing code and creates the
+// device. Returns ErrEnrollmentBad for unknown/used/expired codes and
+// ErrDuplicateKey if the public key is already registered.
+func (s *Store) RedeemEnrollment(codeHash, name, publicKeyB64, fingerprint string) (Device, error) {
+	now := time.Now().UTC()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Device{}, err
+	}
+	defer tx.Rollback()
+
+	var enrollmentID, expiresAtStr string
+	err = tx.QueryRow(
+		`SELECT id, expires_at FROM enrollments
+		 WHERE code_hash = ? AND used_at IS NULL`, codeHash).
+		Scan(&enrollmentID, &expiresAtStr)
+	if err == sql.ErrNoRows {
+		return Device{}, ErrEnrollmentBad
+	}
+	if err != nil {
+		return Device{}, err
+	}
+	expiresAt, err := time.Parse(time.RFC3339Nano, expiresAtStr)
+	if err != nil {
+		return Device{}, err
+	}
+	if !now.Before(expiresAt) {
+		return Device{}, ErrEnrollmentBad
+	}
+
+	deviceID := uuid.NewString()
+	if _, err := tx.Exec(
+		`INSERT INTO devices(id, name, public_key_b64, fingerprint, created_at)
+		 VALUES(?, ?, ?, ?, ?)`,
+		deviceID, name, publicKeyB64, fingerprint, now.Format(time.RFC3339Nano)); err != nil {
+		return Device{}, ErrDuplicateKey
+	}
+	if _, err := tx.Exec(
+		`UPDATE enrollments SET used_at = ?, device_id = ? WHERE id = ?`,
+		now.Format(time.RFC3339Nano), deviceID, enrollmentID); err != nil {
+		return Device{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Device{}, err
+	}
+	return Device{
+		ID: deviceID, Name: name, PublicKeyB64: publicKeyB64,
+		Fingerprint: fingerprint, CreatedAt: now,
+	}, nil
+}
+
+func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
+	var d Device
+	var createdAt string
+	var revokedAt, lastSeen *string
+	err := row.Scan(&d.ID, &d.Name, &d.PublicKeyB64, &d.Fingerprint,
+		&createdAt, &revokedAt, &lastSeen)
+	if err != nil {
+		return Device{}, err
+	}
+	d.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
+	if revokedAt != nil {
+		t, _ := time.Parse(time.RFC3339Nano, *revokedAt)
+		d.RevokedAt = &t
+	}
+	if lastSeen != nil {
+		t, _ := time.Parse(time.RFC3339Nano, *lastSeen)
+		d.LastSeenAt = &t
+	}
+	return d, nil
+}
+
+const deviceSelect = `
+	SELECT d.id, d.name, d.public_key_b64, d.fingerprint, d.created_at,
+	       d.revoked_at,
+	       (SELECT MAX(r.ingested_at) FROM reports r WHERE r.device_id = d.id)
+	FROM devices d `
+
+func (s *Store) GetDevice(id string) (Device, error) {
+	d, err := scanDevice(s.db.QueryRow(deviceSelect+"WHERE d.id = ?", id))
+	if err == sql.ErrNoRows {
+		return Device{}, ErrNotFound
+	}
+	return d, err
+}
+
+func (s *Store) ListDevices() ([]Device, error) {
+	rows, err := s.db.Query(deviceSelect + "ORDER BY d.created_at")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Device
+	for rows.Next() {
+		d, err := scanDevice(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) RevokeDevice(id string) error {
+	res, err := s.db.Exec(
+		`UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`,
+		time.Now().UTC().Format(time.RFC3339Nano), id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		// Distinguish "unknown" from "already revoked" only by existence.
+		if _, err := s.GetDevice(id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// InsertReport stores a report idempotently on
+// (device_id, boot_id, agent_start_id, seq). duplicate=true when the
+// exact sample was already stored.
+func (s *Store) InsertReport(deviceID string, r protocol.Report, ingestedAt time.Time) (duplicate bool, err error) {
+	res, err := s.db.Exec(`
+		INSERT OR IGNORE INTO reports(
+			device_id, boot_id, agent_start_id, seq, collected_at, ingested_at,
+			uptime_seconds, cpu_percent, memory_percent, disk_percent,
+			disk_total_bytes, disk_used_bytes, network_rx_bytes, network_tx_bytes,
+			battery_percent, load_avg_1)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		deviceID, r.BootID, r.AgentStartID, int64(r.Seq),
+		sqlNullTime(r.CollectedAt), ingestedAt.UTC().Format(time.RFC3339Nano),
+		int64(r.UptimeSecs),
+		sqlNullFloat(r.CPUPercent), sqlNullFloat(r.MemoryPercent), sqlNullFloat(r.DiskPercent),
+		sqlNullUint(r.DiskTotalBytes), sqlNullUint(r.DiskUsedBytes),
+		sqlNullUint(r.NetworkRxBytes), sqlNullUint(r.NetworkTxBytes),
+		sqlNullFloat(r.BatteryPercent), sqlNullFloat(r.LoadAvg1))
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 0, nil
+}
+
+func (s *Store) LatestReport(deviceID string) (LatestReport, error) {
+	row := s.db.QueryRow(`
+		SELECT ingested_at, boot_id, agent_start_id, seq, collected_at, uptime_seconds,
+		       cpu_percent, memory_percent, disk_percent, disk_total_bytes, disk_used_bytes,
+		       network_rx_bytes, network_tx_bytes, battery_percent, load_avg_1
+		FROM reports WHERE device_id = ? ORDER BY ingested_at DESC LIMIT 1`, deviceID)
+	var (
+		lr             LatestReport
+		ingestedAt     string
+		collectedAt    sql.NullString
+		cpu, mem, disk sql.NullFloat64
+		dTotal, dUsed  sql.NullInt64
+		rx, tx         sql.NullInt64
+		batt, load     sql.NullFloat64
+	)
+	err := row.Scan(&ingestedAt, &lr.Report.BootID, &lr.Report.AgentStartID, &lr.Report.Seq,
+		&collectedAt, &lr.Report.UptimeSecs, &cpu, &mem, &disk, &dTotal, &dUsed, &rx, &tx, &batt, &load)
+	if err == sql.ErrNoRows {
+		return LatestReport{}, ErrNotFound
+	}
+	if err != nil {
+		return LatestReport{}, err
+	}
+	lr.DeviceID = deviceID
+	lr.IngestedAt, _ = time.Parse(time.RFC3339Nano, ingestedAt)
+	if collectedAt.Valid {
+		lr.Report.CollectedAt, _ = time.Parse(time.RFC3339Nano, collectedAt.String)
+	}
+	lr.Report.CPUPercent = nullFloatPtr(cpu)
+	lr.Report.MemoryPercent = nullFloatPtr(mem)
+	lr.Report.DiskPercent = nullFloatPtr(disk)
+	lr.Report.BatteryPercent = nullFloatPtr(batt)
+	lr.Report.LoadAvg1 = nullFloatPtr(load)
+	lr.Report.DiskTotalBytes = nullUintPtr(dTotal)
+	lr.Report.DiskUsedBytes = nullUintPtr(dUsed)
+	lr.Report.NetworkRxBytes = nullUintPtr(rx)
+	lr.Report.NetworkTxBytes = nullUintPtr(tx)
+	lr.Report.Seq = uint64(lr.Report.Seq)
+	return lr, nil
+}
+
+func (s *Store) GetInterval() (int, error) {
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, settingInterval).Scan(&v)
+	if err == sql.ErrNoRows {
+		return protocol.DefaultIntervalSecond, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	if _, err := fmt.Sscan(v, &n); err != nil {
+		return protocol.DefaultIntervalSecond, nil
+	}
+	return n, nil
+}
+
+func (s *Store) SetInterval(seconds int) error {
+	if err := protocol.ValidateSettings(protocol.Settings{ReportIntervalSeconds: seconds}); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(
+		`INSERT INTO settings(key, value) VALUES(?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		settingInterval, fmt.Sprint(seconds))
+	return err
+}
+
+func sqlNullTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+func sqlNullFloat(p *float64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+func sqlNullUint(p *uint64) any {
+	if p == nil {
+		return nil
+	}
+	return int64(*p)
+}
+
+func nullFloatPtr(v sql.NullFloat64) *float64 {
+	if !v.Valid {
+		return nil
+	}
+	f := v.Float64
+	return &f
+}
+
+func nullUintPtr(v sql.NullInt64) *uint64 {
+	if !v.Valid {
+		return nil
+	}
+	u := uint64(v.Int64)
+	return &u
+}
