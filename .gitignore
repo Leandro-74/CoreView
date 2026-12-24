@@ -1,0 +1,33 @@
+# Secrets — never commit (see .env.example for fictitious placeholders only)
+.env
+.env.*
+!.env.example
+
+# Local runtime data
+data/
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# Build artifacts and generated output
+build/
+dist/
+out/
+target/
+bin/
+obj/
+node_modules/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
