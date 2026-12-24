@@ -35,16 +35,22 @@ setup is pending before it can be used for integration tests.
   footprint, alerts/reports/notifications). Candidate directions are
   recorded there but not yet accepted as ADRs.
 - External research reports (Gemini, Qwen, Sonnet) received from the
-  user; cross-check against the internal synthesis in `docs/RESEARCH.md`
-  is in progress, before any ADR is written.
+  user and cross-checked against the internal synthesis in
+  `docs/RESEARCH.md` (one granular commit per report). Consensus
+  direction is recorded per decision D1–D7; divergent exact numbers are
+  kept as hypotheses for prototype spikes, not adopted values. No ADR
+  has been written yet.
 
 ## Next steps
 
 - Create the GitHub remote (owner, visibility, and license to be decided
   by the user), then open the first issues for the research synthesis and
   the stack/transport ADRs. Issue numbers do not exist yet.
-- Synthesize all research into `docs/RESEARCH.md` and resolve open
-  decisions D1–D7 in `docs/ARCHITECTURE.md` via ADRs.
+- Resolve open decisions D1–D7 in `docs/ARCHITECTURE.md` via ADRs,
+  starting with transport (D1), stack (D2), and enrollment (D3); run the
+  prototype spikes listed in `docs/RESEARCH.md` before fixing exact
+  numbers (timers, thresholds, footprint).
+- Decide the project license before accepting outside contributions.
 
 ## Blockers
 
