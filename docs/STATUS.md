@@ -19,8 +19,11 @@ README pair links to each other, and no product code exists yet.
 
 ## Work in progress
 
-- Research phase: existing tools, agent↔server communication, security/
-  enrollment, stack footprint, and alert/report design.
+- Research phase: all five internal research fronts have returned and
+  are synthesized in `docs/RESEARCH.md` (existing tools, agent↔server
+  communication and failure states, security/enrollment, stack and
+  footprint, alerts/reports/notifications). Candidate directions are
+  recorded there but not yet accepted as ADRs.
 - External research reports (Gemini, Qwen, Sonnet) requested by the user;
   synthesis pending their return.
 
