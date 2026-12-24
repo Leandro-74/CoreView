@@ -14,6 +14,7 @@ pending. The current system for this session is Arch Linux.
 | --- | --- | --- | --- |
 | Arch Linux | base implementation | `go vet ./...`, `go test ./...`, local smoke test (server + enroll + agent at 1 s, then interval change via settings API) | Base checks pass; product not yet verified end-to-end beyond the smoke test |
 | Windows | — | amd64 cross-compile of both binaries | Unverified at runtime (notebook SSH pending, below) |
+| Linux ARM64 VPS (Ubuntu 24.04, Tailscale SSH) | base implementation | ARM64 server + agent smoke test on loopback: health check, enrollment, 4 reports at 1 s stored with metrics; test directory removed afterwards | Base smoke test passes on aarch64 |
 
 Checks run on Arch Linux for the skeleton: `git check-ignore` confirms
 `.env` is ignored, `.env.example` contains only fictitious placeholders,
@@ -49,8 +50,9 @@ setup is pending before it can be used for integration tests.
   has been written yet.
 - Base implementation (API + agent, no GUI): protocol, SQLite store,
   server, collector, agent loop with offline spool, and both binaries
-  are committed in granular commits. An ARM64 smoke test on the Linux
-  VPS test target is in progress.
+  are committed in granular commits. The ARM64 smoke test on the Linux
+  VPS test target passed (enrollment plus 4 reports at the 1 s default,
+  metrics stored); the remote test directory was removed afterwards.
 
 ## Next steps
 
@@ -62,10 +64,10 @@ setup is pending before it can be used for integration tests.
   prototype spikes listed in `docs/RESEARCH.md` before fixing exact
   numbers (timers, thresholds, footprint).
 - Decide the project license before accepting outside contributions.
-- After the ARM64 VPS smoke result is recorded: write the first ADRs
-  (transport/stack/enrollment), then alerts/notifications, then hand
-  the GUI to the dedicated interface work. Fix the Windows notebook SSH
-  setup and run the Windows agent there.
+- Write the first ADRs (transport/stack/enrollment), then
+  alerts/notifications, then hand the GUI to the dedicated interface
+  work. Fix the Windows notebook SSH setup and run the Windows agent
+  there.
 
 ## Blockers
 
