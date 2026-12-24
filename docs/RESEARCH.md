@@ -388,3 +388,81 @@ Sources: Alertmanager and Prometheus alerting docs; Grafana alerting
 heartbeat docs; Uptime Kuma maintenance/status-page docs; Telegram Bot
 API (`sendMessage`, `sendDocument`); Gmail sender requirements;
 healthchecks.io cron monitoring docs.
+
+### External report 3 cross-check (received, model not identified in the document)
+
+Overall: strong convergence with the internal synthesis on direction
+(HTTPS batch push + SSE, Go + SQLite WAL + embedded UI, honest failure
+states with retrospective reclassification, modular channels, no remote
+execution/terminal/auto-update in the MVP, Linux-first agent). Treat
+its exact numbers as organized hypotheses, not evidence: the language
+benchmark rests on a single 2024 hello-world test, several footprint
+figures are user reports, timers/thresholds are author-chosen design
+parameters, and its RSS targets are internally inconsistent (agent
+≤20 MB vs <25 MB). Direction: high confidence. Exact values:
+medium-low until revalidated or measured in a prototype.
+
+Adopt or prototype from this report:
+
+- **Two-monotonic-clock suspend forensics** (the most valuable addition):
+  compare a clock that includes suspend against one that excludes it —
+  Linux `CLOCK_BOOTTIME` (or `/proc/uptime`) vs `CLOCK_MONOTONIC`,
+  Windows `GetTickCount64` vs `QueryUnbiasedInterruptTime`, macOS
+  `mach_continuous_time` vs `mach_absolute_time`. A large wall-clock gap
+  with a small monotonic gap indicates suspend; a changed `boot_id`
+  indicates reboot. Add these diagnostics to the spike list; account for
+  NTP adjustments and VM/container time namespaces.
+- **Resolve after 2 consecutive valid beats** — a clearer anti-flap rule
+  than the internal wording; adopt as the candidate rule.
+- **Quantified fleet-correlation heuristic**: >70% of devices silent
+  within the same 2 min window ⇒ probable server/link outage. Use only
+  as a tunable starting heuristic, not a fact.
+- **Concrete starter alert thresholds** (e.g. disk/CPU/memory/battery/
+  temperature with hysteresis and cooldowns) as draft defaults to be
+  tuned — only evaluable at a sample cadence finer than the threshold
+  duration, which excludes e.g. 15 min Android samples.
+- **MVP exit criteria** as candidate acceptance tests: ≥14 days with ≥5
+  real devices (including a suspending notebook and an Android device),
+  <1 false-offline per device-week, enrollment <2 min, 1 h network chaos
+  with backfill and no duplicate alerts, verified backup restore.
+- **Legal grounding for data minimization** (Brazilian LGPD, Lei
+  13.709/2018, art. 6º III — necessity): collect only what serves the
+  stated purpose; keep SSID, public IP, and geolocation out of defaults.
+- **Optional Prometheus `/metrics` export in a later phase** for users
+  who already run Grafana, without coupling the MVP to it.
+
+Internal positions retained after divergence review:
+
+- **Enrollment/security**: one-time code ≥128-bit entropy, TTL ~10 min,
+  stored hashed; agent-generated local keypair with proof of possession;
+  server public-key fingerprint pinned via the QR code (mitigates
+  fake-server attacks). The report's ~40-bit short code, hub-issued
+  durable secret, and 24–72 h mTLS certificates are rejected as too
+  fragile for offline/suspended devices. Dashboard: Argon2id, server-side
+  rotating sessions, passkeys; Caddy as the only public component in
+  hardened mode. The report's claim about Let's Encrypt IP certificates
+  (2026) must be revalidated before it changes any LAN-TLS decision.
+- **Idempotency key** is `(boot_id, seq)`, not `(device_id, seq)`, which
+  collides when `seq` resets on reboot. Server `ingest_time` remains the
+  only trusted clock.
+- **Android timers stay conservative** (late ~45 min, unresponsive ~4 h,
+  alert after 12–24 h configurable), not the report's ~90 min/~3 h:
+  Doze gaps are normal and must be measured (p95 by OEM) in a prototype.
+  Termux stays rejected as a product; iOS Shortcuts automation is an
+  unproven hypothesis, not a plan — baseline remains viewer-only.
+- **SQLite**: transactional batching and SD-wear discipline plus explicit
+  PostgreSQL graduation criteria are retained over extrapolating
+  "<100K hits/day" web-serving figures, and over weekly `VACUUM`.
+- **Frontend**: server-rendered + htmx retained (the report itself calls
+  htmx lighter, with zero JS build chain); named Go libraries
+  (`modernc.org/sqlite`, `gopsutil`, `kardianos/service`) retained.
+- **Packaging/trust**: no unverified `curl | sh` enrollment, signed
+  releases and no auto-update in the MVP; `armv7` only with a real
+  hardware smoke test. License claims affecting code reuse (e.g. Nezha
+  agent license, Zabbix AGPLv3 since 7.0) are single-source in the
+  report and must be checked directly in the upstream repositories
+  before copying any code.
+- The report's optional LAN health-probe idea is acceptable only as a
+  hub-side probe (same-L2 ARP/ICMP as orthogonal evidence); an inbound
+  listener port on the agent would break the outbound-only invariant
+  and is not adopted.
