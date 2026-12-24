@@ -51,6 +51,11 @@ D1–D7 (see `ARCHITECTURE.md`), and candidate ADRs are filled in as each
 research front returns. Nothing below is accepted until cross-checked
 against the external reports.
 
+Maintainer decision (2026-12-24): **macOS and iOS are out of scope** and
+will not be supported; Android is a later phase. Mentions of macOS/iOS
+below are the historical research record only. Default report interval
+is 1 second, server-configurable; the base implementation has no GUI.
+
 ### Existing tools landscape (internal research, received)
 
 The market splits into three tracks, none of which covers CoreView's

@@ -63,12 +63,22 @@ agent restart), which turns the unknown into a recorded explanation.
 | D2 | Languages/stack for server and agent (possibly different) | Single-binary distribution, OS coverage, footprint |
 | D3 | Device enrollment and authentication (pairing code, QR, tokens, mTLS) | Security vs. ease of onboarding, revocation |
 | D4 | Storage: embedded file database vs. external database | Zero-config install vs. scale |
-| D5 | Mobile strategy per platform (Linux, Windows, macOS, Android, iOS) | Background execution limits, especially on phones |
+| D5 | Platform strategy: Linux + Windows now, Android later; macOS/iOS out of scope (maintainer decision) | Background execution limits, especially on Android |
 | D6 | Dashboard real-time strategy (SSE, WebSocket, polling) | Simplicity and resource use |
 | D7 | Packaging: single binary, Docker, installers, services | "Easy to use" for non-experts |
 
+## Timing and interface decisions (base implementation)
+
+- Default report interval: **1 second**, configurable on the server via
+  the settings API (the future dashboard edits it there); ingest
+  responses carry the current interval and the agent adapts.
+- The base implementation is **API only — no graphical interface**.
+  The dashboard GUI is separate later work.
+
 ## Non-goals (for now)
 
+- macOS and iOS support (explicit maintainer decision; do not add
+  code paths for either platform).
 - Replacing full observability stacks (metrics platform, log pipeline,
   APM) — CoreView targets host/device health and presence.
 - Requiring cloud accounts or third-party SaaS to operate.

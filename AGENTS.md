@@ -12,9 +12,10 @@ Decisions must be recorded as ADRs in `docs/adr/` before implementation.
 ## Target systems
 
 - Development now: Arch Linux.
-- Intended targets (unverified until recorded in `docs/STATUS.md`):
-  Linux servers and desktops, Windows desktops, macOS desktops, and
-  Android phones. Mobile support limits are an open research question.
+- Supported targets: Linux servers and desktops, Windows desktops.
+  Android phones are a planned later phase. macOS and iOS are
+  explicitly **not supported** — do not add code paths for them.
+- All targets are unverified until recorded in `docs/STATUS.md`.
 
 ## Issue tracking
 
@@ -64,3 +65,11 @@ passing probe is recorded there.
   inbound connections to devices).
 - Telemetry collection must be data-minimal by default; anything beyond
   basic health/host metrics must be opt-in per device.
+- Security is a release blocker, not a later phase: plaintext HTTP only
+  on loopback or behind an explicit operator opt-in; enrollment codes
+  and credentials are hashed at rest and never logged; the agent holds
+  no inbound listener and accepts no commands from the server.
+- Default report interval is 1 second, configurable on the server
+  (dashboard settings API); the agent must honor the server-provided
+  interval. There is no graphical interface in the base implementation
+  (API only) — the GUI is separate, later work by a dedicated agent.
