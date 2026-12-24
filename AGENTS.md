@@ -33,6 +33,16 @@ chosen and recorded here.
 See `docs/INDEX.md` for the map of project documentation.
 Current state and per-system verification live in `docs/STATUS.md`.
 
+## Commit granularity
+
+This project is worked on across multiple devices and across sessions,
+so a complete, solid history matters more than a tidy-looking one.
+Prefer very granular commits: one logical step per commit, even when
+several steps happen in one session. Do not squash or group unrelated
+steps to make the history look shorter. Update `docs/STATUS.md` as part
+of the session's documentation commits so each device/session can pick
+up exactly where the previous one stopped.
+
 ## Project-specific rules
 
 - No product code until `docs/ARCHITECTURE.md` open decisions are
