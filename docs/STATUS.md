@@ -19,12 +19,13 @@ README pair links to each other, and no product code exists yet.
 
 Test-device probe (2026-12-24, from the Arch Linux development machine):
 both test targets (Linux ARM64 VPS and Windows notebook, over
-Tailscale SSH) appear online in Tailscale, but SSH is **not yet usable**
-from this machine — the Linux VPS answers SSH but rejected key
-authentication for the default local user, and the Windows notebook's
-SSH banner timed out. Exact hostnames/addresses/users/keys stay in
-maintainer-local configuration only (see `AGENTS.md`); access setup is
-pending before any integration test can run on them.
+Tailscale) appear online in Tailscale. SSH to the Linux ARM64 VPS works
+with the maintainer-local SSH key from this machine (the key lives
+outside `~/.ssh/` on this machine; exact host/user/key path stay in
+local configuration only — see `AGENTS.md`). That VPS runs Ubuntu
+24.04 LTS on aarch64 (4 cores, 23 GiB RAM). SSH to the Windows notebook
+still timed out during the banner exchange; its SSH service/firewall
+setup is pending before it can be used for integration tests.
 
 ## Work in progress
 
@@ -49,6 +50,6 @@ pending before any integration test can run on them.
 
 - No GitHub remote: issues, pushes, and CI are not possible yet.
 - License not chosen.
-- Test-device SSH access setup pending (correct SSH user/key for the
-  Linux ARM64 VPS; SSH service/firewall check on the Windows notebook).
+- Windows notebook SSH service/firewall check pending (the SSH banner
+  timed out despite the device being online in Tailscale).
 - Windows support is a stated target with no verification record.
