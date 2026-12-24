@@ -283,9 +283,10 @@ agent to server, SSE from server to browser.**
   ≤0.5% of one core at 30 s collection, startup <200 ms; server on Pi 4
   ≤30 MB idle, ≤64 MB with 100 agents at 30 s batched, ≤25 MB binary
   including UI; basic payload ≤~2 KB per collection (gzip above that).
-- **Storage:** SQLite (WAL, single file) from day one — backup is copying
-  a file, and WAL writes must be batched transactionally (per-row commits
-  destroy SD-card wear budgets on a Pi). Design for graduation: standard
+- **Storage:** SQLite (WAL, single file) from day one — backup via the
+  SQLite backup API or `VACUUM INTO`, never by copying the live WAL
+  database file naively — and WAL writes must be batched transactionally
+  (per-row commits destroy SD-card wear budgets on a Pi). Design for graduation: standard
   SQL behind a repository layer, `busy_timeout`, tiered retention.
   Graduate to PostgreSQL on concrete signals: need for multiple servers
   sharing one database/HA, `database is locked` under normal load,
@@ -565,3 +566,114 @@ Internal positions retained, plus one revision:
 - **Dead-man switch**: the external watchdog is retained; the report's
   DNS/HTTP canary only runs while the server is alive, so a dead server
   would stay invisible under its design.
+
+### External report 1 cross-check (received, model not identified in the document)
+
+Overall: direction convergent again, and the most transparent of the
+three about uncertainty (it separates verified from conjectured items
+and admits no prototype was built). A spot-check of its most
+surprising claims found them real (a Raspberry Pi 5 Go-vs-Rust
+benchmark on arXiv, Let's Encrypt IP certificates valid 160 h since
+January 2026, Android `dataSync` 6 h/24 h cap, WireGuard's 25 s
+keepalive recommendation, RFC 10027/BCP 247) — the weakness is
+secondary sourcing (a Beszel fork instead of upstream, blog-reported
+footprints measured with incompatible methods, single-source Netdata
+numbers the cited repository does not document) plus conjectured
+thresholds and timelines. Enter its numbers in ADRs only as dated
+hypotheses (24/12/2026), never as established facts.
+
+Adopt, correct, or prototype from this report:
+
+- **WAL backup correction (adopted; internal text fixed)**. Backups use
+  the SQLite backup API or `VACUUM INTO`. Copying the live WAL database
+  file without checkpoint/API can corrupt the backup.
+- **Idempotency key refined**: `(device_id, agent_start_id, seq)` from
+  this report combined with the internal `boot_id` and suspend-clock
+  diagnostics gives the candidate key
+  `(device_id, boot_id, agent_start_id, seq)`, which also supports the
+  "same boot, agent restarted without samples ⇒ agent stopped" diagnosis.
+- **Quantified protocol envelope** (converges with report 2): batches up
+  to ~500 samples, buffer 24 h/10 MB with loss counting, backoff
+  5 s→5 min with ±20% jitter, current heartbeat prioritized over backlog,
+  bandwidth budget ~1.5 KB per 30 s ≈ 4.3 MB/day ≈ 130 MB/month. The
+  internal priority/coalescing policy is retained over blind
+  drop-oldest (which can discard exactly the `bye`/state events that
+  explain an absence).
+- **Two Android modes with separate timer profiles**: economical
+  WorkManager-only (15 min period; alert only after ~24 h) vs. opt-in
+  persistent foreground-service mode (much tighter timers, alert after
+  ~6 h). Combined with report 2, this supersedes the internal single
+  "opportunistic" profile: timers are per-mode, and the persistent mode
+  is explicit opt-in, never the default.
+- **Contact timers vs. alert timers for suspend-prone devices**: a
+  notebook may go `unresponsive` within minutes in the dashboard, but
+  *alerting* after ~10 min would fire on every nightly suspend. Alert
+  notification delays are per device class (servers fast; notebooks
+  slow or digest-only unless the pattern breaks); planned-off windows
+  (`paused_expected`) remain the explicit mechanism.
+- **Footprint exit gates vs. goals**: this report's gates (agent
+  ≤25 MB RSS — consistent with reported Go agent measurements of
+  18–32 MB — server ≤100 MB with 50 devices) are adopted as MVP *exit
+  thresholds*; the stricter internal numbers stay as design *goals*
+  until the Pi spike measures reality.
+- **Rollups accept late samples** and recompute the affected interval;
+  rollups keep min/avg/max/count (count allows correct weighted
+  averages). Internal retention windows (raw 7–14 d, 5 min ~90 d,
+  hourly 12–24 months, events ≥1 year) are retained over this report's
+  much shorter 48 h/30 d tiers, which are too thin for incident forensics.
+- **Let's Encrypt IP certificates are real but narrow**: 160 h validity
+  since January 2026 helps a VPS reachable only by public IP, at the
+  cost of frequent renewal over public challenges; it does not solve
+  private LAN IPs. The Caddy reverse-proxy position is retained; IP
+  certificates are at most an optional public-VPS path.
+- **Enrollment ergonomics**: a typable short code (~34.5 bits for
+  8 chars over a 20-symbol alphabet, uniform generation assumed) is a
+  realistic headless fallback *only* with short TTL + strict rate
+  limiting; the ≥128-bit QR/token flow stays primary. Tokens must never
+  be passed as CLI arguments (shell history, `ps`) — use stdin/file/env.
+  Novel threat added: cross-device QR consent-phishing (RFC 10027 /
+  BCP 247), mitigated by proximity/confirmation UX in the pairing flow.
+- **Webhook hardening now, not later**: 10 s timeout, HMAC signature,
+  and a stable idempotent event ID are cheap; combined with report 2's
+  SSRF protections this is the initial design, not a later phase.
+- **Maintenance semantics refined**: maintenance is an overlay marker,
+  not a contact state; windows carry an IANA timezone; when a window
+  ends, re-evaluate current state instead of dumping stale alerts;
+  derived alerts are suppressed while a device is unresponsive.
+- **Fleet-correlation variant**: >50% of devices (minimum 3) silent
+  within 60 s ⇒ single "probable server-side problem" alert; after a
+  server restart, wait ~2 heartbeat intervals before declaring absences.
+  Recorded as a heuristic range alongside report 3's >70%/2 min.
+- **Flapping variants recorded as hypotheses** (report 1: 4 transitions/
+  10 min ⇒ unstable, silence until 15 min stable; report 2: >3/15 min ⇒
+  pause 30 min; report 3: ≥4/hour ⇒ one summary). The prototype tunes
+  one concrete rule; no number is adopted yet.
+- **Report content specifics**: daily digest (local morning) listing
+  pendencies — disk filling forecast, pending updates/reboot, silent
+  devices — plus 24 h changes; weekly summary with availability split
+  into down/unknown/suspended/maintenance and longest incidents.
+- **MVP exit criteria merged from all three reports** (candidate
+  acceptance tests): ≥14 days with ≥5 real devices including a
+  suspending notebook and a device behind NAT; zero false assertions in
+  live states; ≥90% correct retrospective diagnoses over a defined
+  50-scenario test set; 6 h offline recovered with no loss/duplication;
+  an outsider installs server + one agent in ≤15 min using only the
+  README; backup restore verified.
+- **Experiment backlog mapped to decisions** (from §10 of the reports):
+  72 h Android screen-off across several OEMs; battery cost at
+  1/5/15 min cadence on Wi-Fi vs. mobile data (target ≤2%/day); 50
+  suspend/shutdown cycles per OS; wrong-clock and VM-snapshot-restore
+  behavior; cloned agents sharing one credential; 100 agents returning
+  simultaneously with 24 h of buffer (thundering herd); Go agent RSS on
+  ARM64/x86-64 over 7 days; LAN-CA usability test with 5 people; and
+  running Beszel for two weeks before coding, to test the niche.
+- **Project license decision** must precede accepting contributions
+  (MIT/Apache-2.0 vs AGPL-3.0); no code with an incompatible license
+  should be copied — see `docs/STATUS.md` blockers.
+
+Internal positions retained: PostgreSQL graduation by measurable signals
+over device counts or the "100K accesses/day" web-serving estimate;
+server-rendered htmx frontend over an embedded SPA sized by conjecture;
+Go-first agent with named libraries over conjectured Python/Node
+footprint budgets; Termux rejected as a product (unsupported path at
+most); reverse-proxy TLS position (above).
