@@ -17,6 +17,15 @@ Checks run on Arch Linux for the skeleton: `git check-ignore` confirms
 `.env` is ignored, `.env.example` contains only fictitious placeholders,
 README pair links to each other, and no product code exists yet.
 
+Test-device probe (2026-12-24, from the Arch Linux development machine):
+both test targets (Linux ARM64 VPS and Windows notebook, over
+Tailscale SSH) appear online in Tailscale, but SSH is **not yet usable**
+from this machine — the Linux VPS answers SSH but rejected key
+authentication for the default local user, and the Windows notebook's
+SSH banner timed out. Exact hostnames/addresses/users/keys stay in
+maintainer-local configuration only (see `AGENTS.md`); access setup is
+pending before any integration test can run on them.
+
 ## Work in progress
 
 - Research phase: all five internal research fronts have returned and
@@ -24,8 +33,9 @@ README pair links to each other, and no product code exists yet.
   communication and failure states, security/enrollment, stack and
   footprint, alerts/reports/notifications). Candidate directions are
   recorded there but not yet accepted as ADRs.
-- External research reports (Gemini, Qwen, Sonnet) requested by the user;
-  synthesis pending their return.
+- External research reports (Gemini, Qwen, Sonnet) received from the
+  user; cross-check against the internal synthesis in `docs/RESEARCH.md`
+  is in progress, before any ADR is written.
 
 ## Next steps
 
@@ -39,5 +49,6 @@ README pair links to each other, and no product code exists yet.
 
 - No GitHub remote: issues, pushes, and CI are not possible yet.
 - License not chosen.
-- External research reports not received yet.
+- Test-device SSH access setup pending (correct SSH user/key for the
+  Linux ARM64 VPS; SSH service/firewall check on the Windows notebook).
 - Windows support is a stated target with no verification record.

@@ -43,6 +43,18 @@ steps to make the history look shorter. Update `docs/STATUS.md` as part
 of the session's documentation commits so each device/session can pick
 up exactly where the previous one stopped.
 
+## Test devices
+
+Two maintainer test targets are intended to be reachable over SSH via
+Tailscale for integration tests: a Linux ARM64 VPS and a Windows
+notebook. Exact tailnet hostnames, addresses, SSH users, and keys are
+maintainer-local configuration (local `.env`, SSH config, Tailscale)
+and must never be committed; only the variable names belong in
+`.env.example` (`COREVIEW_TEST_HOST_*`). Before relying on these
+targets in a session, check the probe record in `docs/STATUS.md` and
+re-verify reachability — SSH access counts as unverified until a
+passing probe is recorded there.
+
 ## Project-specific rules
 
 - No product code until `docs/ARCHITECTURE.md` open decisions are
