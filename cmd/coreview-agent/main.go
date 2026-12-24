@@ -1,0 +1,111 @@
+// Command coreview-agent is the lightweight device agent.
+//
+// Usage:
+//
+//	coreview-agent enroll -server http://host:port -code <one-time-code> [-name my-laptop]
+//	coreview-agent run [-server http://host:port] [-interval-seconds 0]
+//
+// The one-time code should be passed via COREVIEW_ENROLL_CODE when
+// possible so it does not land in shell history or process listings.
+// The agent never opens a listening port.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"coreview/internal/agent"
+	"coreview/internal/collector"
+)
+
+var version = "dev"
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "coreview-agent:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: coreview-agent <enroll|run|version>")
+	}
+	switch args[0] {
+	case "version":
+		fmt.Println("coreview-agent", version)
+		return nil
+	case "enroll":
+		return enroll(args[1:])
+	case "run":
+		return runAgent(args[1:])
+	default:
+		return fmt.Errorf("unknown command %q", args[0])
+	}
+}
+
+func defaultDataDir() string {
+	if v := os.Getenv("COREVIEW_AGENT_DATA_DIR"); v != "" {
+		return v
+	}
+	if base, err := os.UserConfigDir(); err == nil && base != "" {
+		return filepath.Join(base, "coreview-agent")
+	}
+	return "coreview-agent-data"
+}
+
+func enroll(args []string) error {
+	fs := flag.NewFlagSet("enroll", flag.ExitOnError)
+	serverURL := fs.String("server", "", "server base URL, e.g. http://127.0.0.1:8080")
+	code := fs.String("code", os.Getenv("COREVIEW_ENROLL_CODE"), "one-time pairing code (or env COREVIEW_ENROLL_CODE)")
+	name := fs.String("name", "", "device name (default: hostname)")
+	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory (key, device info, spool)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *serverURL == "" {
+		return errors.New("-server is required")
+	}
+	if *code == "" {
+		return errors.New("-code (or COREVIEW_ENROLL_CODE) is required")
+	}
+	if *name == "" {
+		hostname, err := os.Hostname()
+		if err != nil {
+			return err
+		}
+		*name = hostname
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client := agent.NewClient(*serverURL)
+	info, err := client.Enroll(ctx, *dataDir, *code, *name)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("enrolled device_id=%s fingerprint=%s\n", info.DeviceID, info.Fingerprint)
+	return nil
+}
+
+func runAgent(args []string) error {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	serverURL := fs.String("server", "", "server base URL override (default: stored at enrollment)")
+	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
+	interval := fs.Int("interval-seconds", 0, "pin local interval; 0 = follow server setting (default 1s)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	client := agent.NewClient(*serverURL)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return agent.Run(ctx, client, *dataDir, collector.New(), *interval, logger)
+}
