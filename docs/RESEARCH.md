@@ -466,3 +466,102 @@ Internal positions retained after divergence review:
   hub-side probe (same-L2 ARP/ICMP as orthogonal evidence); an inbound
   listener port on the agent would break the outbound-only invariant
   and is not adopted.
+
+### External report 2 cross-check (received, model not identified in the document)
+
+Overall: direction again convergent (HTTPS push, Go + SQLite WAL, SSE,
+QR/one-time enrollment exchanging for a 256-bit per-device token,
+mTLS 30–90 days as hardened mode, least-privilege agent, tiered
+retention keeping max). Factual reliability is medium-low: several
+"[verified]" items rest on 2026 SEO blogs without methodology, and it
+has internal inconsistencies (proof-of-possession phased as phase 2 in
+one section and phase 3 in another; PostgreSQL threshold >200 vs
+>200–500 devices; a unified mobile profile contradicting its own iOS
+section). Merge as a menu of mechanisms to prototype, keeping the
+internal synthesis where it diverges with stronger justification.
+Flagged claims needing primary-source checks before any ADR cites them:
+Netdata "~0.6 bytes/sample", Gmail "~100/day via SMTP" (its own cited
+thread title says 500), DigitalOcean blocking ports 465/587 by default,
+SSE over HTTP/2 "100 streams" as a universal constant, a 2012 MQTT
+battery study, and a load-bearing Nezha RCE advisory cited without
+CVE/CVSS (the zero-RCE *design* stands regardless; the *fact* needs a
+primary fetch first).
+
+Adopt or prototype from this report:
+
+- **Concrete OS sleep/shutdown hooks** (removes the internal "generic
+  `bye`" vagueness): Linux D-Bus `PrepareForSleep` plus a delay
+  inhibitor released after the final POST (proposed 1–2 s timeout),
+  Windows `WM_POWERBROADCAST`/`PBT_APMSUSPEND`, macOS
+  `willSleepNotification`. Caveat from the report's own open questions:
+  Wi-Fi may drop before the hook delivers — measure delivery rate per OS.
+- **Linux shutdown disambiguation**: on SIGTERM, query logind's
+  `PreparingForShutdown` to distinguish system shutdown from agent stop.
+- **Quantified ingest envelope as starting hypothesis**: offline buffer
+  cap 10 MB/24 h, chunks ≤100 samples or 256 KB/request, backoff
+  5→60 s with jitter, `batch_id` UUIDv7 + monotonic sequence. Retained
+  over blind FIFO discard: `bye`/state events keep priority and telemetry
+  may coalesce; delete only after ACK.
+- **SQLite PRAGMA recipe to prototype**: `synchronous=NORMAL`,
+  `busy_timeout=5000`, `foreign_keys=ON`, bounded `cache_size`.
+- **Webhook SSRF as a named threat** (absent internally): on a public
+  VPS, block link-local/metadata and private targets unless the admin
+  explicitly allows them, 10 s timeout, HMAC signature header in the
+  initial design — not a later phase.
+- **Provider-quota awareness for channels** as a category (Telegram
+  per-chat/group rates, SMTP relay limits): numbers must be revalidated
+  against primary sources; the category itself is adopted.
+- **Consolidated `FLAPPING` state** (>3 transitions/15 min ⇒ one alert,
+  pause): concrete anti-flap add-on; exact numbers are hypotheses.
+- **Adaptive live-view cadence** via a response header
+  (`X-CoreView-Interval: 5` for 2 min when a human opens live view):
+  cadence only, never commands; battery/backoff interaction unmeasured —
+  phase-2 spike, not MVP.
+- **Platform traps**: avoid kernel-driver temperature tools on Windows
+  (e.g. WinRing0-based monitors); Windows Modern Standby (S0ix) suspends
+  gradually; on macOS the agent is a LaunchDaemon, not a normal app
+  subject to App Nap.
+- **Definition of Done candidates** (merged with report 3's): 14 days /
+  ≥5 real devices, zero false positives from announced suspend, drain
+  2 h offline without duplicates or `SQLITE_BUSY`, install <5 min.
+- Useful references the internal research missed: Komari (minimal Rust
+  community agent) and Home Assistant Companion (WorkManager +
+  event-driven mobile pattern).
+
+Internal positions retained, plus one revision:
+
+- **Android mechanism revised**: default is WorkManager-periodic
+  (15–30 min) + event receivers, **without** a permanent foreground
+  service; FGS becomes an explicit opt-in "unrestricted battery" mode
+  for fixed/plugged devices. This supersedes the internal phrasing
+  "Kotlin + Foreground Service is the only sanctioned path" — at a
+  15 min cadence a permanent FGS buys little (6 h/24 h `dataSync` cap,
+  OEM killers, denied-by-default notification permission) and
+  WorkManager + events is the proven pattern. Conservative alert grace
+  (12–24 h configurable) is retained over the report's 120 min
+  unresponsive threshold; iOS Shortcuts events remain a spike hypothesis
+  (reliability unsourced), baseline viewer-only.
+- **State model**: the internal three-axis model (contact × cause ×
+  evidence) is retained over the report's single-state enum
+  (ONLINE/STALE/UNREACHABLE/SLEEPING/...), which mixes observation with
+  cause and has no place for planned-off/maintenance. The report's UX
+  microcopy labels can be reused on top of the three-axis model.
+- **Enrollment**: proof-of-possession with an agent-generated keypair at
+  enrollment time is retained (cheap, kills token replay) over the
+  report's token-only MVP with optional Ed25519 later.
+- **TLS**: Caddy reverse proxy as the only public component is retained
+  over "embedded ACME **or** Caddy" without the checklist (public
+  80/443, persistent cache, mandatory host allowlist).
+- **Frontend**: server-rendered + htmx retained over an embedded SPA
+  sized by an unsourced <150 KB estimate.
+- **Agent language**: Go-first retained over giving Rust equal billing
+  on a single anecdotal footprint report; Rust remains a possible later
+  agent rewrite.
+- **Retention/PostgreSQL**: internal retention windows (including an
+  events tier ≥1 year) and graduation by measured signals are retained
+  over device-count thresholds; the report's disk sizing
+  (~85–110 MiB/20 devices/year) is an optimistic hypothesis for the
+  spike, not a fact.
+- **Dead-man switch**: the external watchdog is retained; the report's
+  DNS/HTTP canary only runs while the server is alive, so a dead server
+  would stay invisible under its design.
