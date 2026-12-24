@@ -8,60 +8,105 @@
   <a href="./README.md">English</a> | <a href="README.pt-BR.md">Português</a>
 </p>
 
-> ⚠️ Planning phase. CoreView has no implementation yet. The design is being researched before any code is written. See `docs/ARCHITECTURE.md` and `docs/RESEARCH.md`.
+> ⚠️ Base implementation in development. The server API and the Linux/Windows agent exist and are tested; there is no graphical dashboard yet. See `docs/ARCHITECTURE.md` and `docs/RESEARCH.md`.
 
 ## About
 
-CoreView is the idea of a small, modular, self-hosted monitoring dashboard. A lightweight agent on each device reports its state to a central server. The user opens the dashboard to see the current state of every device in near real time. Alerts and periodic reports can be sent by email or Telegram.
+CoreView is a small, modular, self-hosted monitoring system. A lightweight agent on each device reports its state to a central server. Alerts and periodic reports will be sent by email or Telegram.
 
 The goal is a tool that anyone can self-host on a home server, a local machine, or a small VPS, without being tied to one specific setup.
 
 ## Features
 
-Planned features, still under research:
+Implemented in the base:
 
-- Show the current state of each device in a web dashboard.
-- Receive periodic reports from a lightweight agent on each device.
-- Classify device states, such as online, unreachable, or agent stopped.
-- Send alerts and reports by email.
-- Send alerts and reports by Telegram.
-- Run the server and agents on different operating systems.
+- Enroll devices with a one-time pairing code and a per-device Ed25519 key.
+- Receive signed reports from each agent over HTTPS.
+- Report every 1 second by default; the interval is a server setting the agent honors.
+- Store reports in a single SQLite file (WAL mode).
+- Revoke a device instantly from the admin API.
+
+Still planned:
+
+- Graphical web dashboard.
+- Alerts and scheduled reports by email and Telegram.
+- Android agent.
+- App/service installers for the agent.
 
 ## Requirements
 
-To be defined after the research phase. Planned targets are Linux, Windows, macOS, and Android devices, plus a server machine or VPS to host the dashboard.
+- Go 1.27 or higher to build from source.
+- Linux or Windows for the server and the agent. macOS and iOS are not supported.
+- A server machine or VPS to host CoreView. The server must be reachable from the agents, for example on the LAN or through a VPN such as Tailscale.
 
 ## Installation
 
-Not available yet. There is no code to install in the current phase.
+Clone the repository, then build both binaries:
+
+```bash
+git clone <repository-url>
+cd CoreView
+CGO_ENABLED=0 go build -o bin/coreview ./cmd/coreview
+CGO_ENABLED=0 go build -o bin/coreview-agent ./cmd/coreview-agent
+```
 
 ## Usage
 
-Not available yet. The first usable version will be defined after the architecture decisions in `docs/`.
+Start the server. It listens on loopback by default and requires an admin token from the environment:
+
+```bash
+COREVIEW_ADMIN_TOKEN='choose-a-long-random-token' ./bin/coreview serve -listen 127.0.0.1:8080 -data-dir data
+```
+
+Create a one-time pairing code with the admin API. The code is shown only once:
+
+```bash
+curl -X POST -H "Authorization: Bearer $COREVIEW_ADMIN_TOKEN" http://127.0.0.1:8080/api/v1/admin/enrollments
+```
+
+Run this command on each device to enroll and start reporting:
+
+```bash
+COREVIEW_ENROLL_CODE='<one-time-code>' ./bin/coreview-agent enroll -server http://127.0.0.1:8080
+./bin/coreview-agent run
+```
 
 ### First run
 
-Not applicable yet.
+1. Start the server with a strong `COREVIEW_ADMIN_TOKEN`.
+2. Create a pairing code with the admin API above.
+3. Run `enroll` on the device, passing the code through the environment.
+4. Run `run` on the device. It reports every second by default.
+5. Change the interval later with `PUT /api/v1/admin/settings` (`{"report_interval_seconds": 5}`); agents adopt the new value on the next report.
 
 ### Options
 
-Not applicable yet. Configuration variables are drafted in `.env.example` and will change with the stack decision.
+- **Server `-listen`**: listen address. Plaintext HTTP outside loopback is refused unless TLS certificates are configured or `COREVIEW_ALLOW_PLAINTEXT_HTTP=1` is set explicitly, for example behind a TLS reverse proxy.
+- **Server `-data-dir`**: directory holding the SQLite database.
+- **Server `-tls-cert-file` / `-tls-key-file`**: serve HTTPS directly.
+- **Agent `-server`**: server base URL. Stored at enrollment; `-data-dir` changes where the device key and offline spool live.
+- **Agent `-interval-seconds`**: pin a local interval; `0` follows the server setting.
 
 ## Project structure
 
 ```
 CoreView/
-├── docs/               # architecture, status, and research notes
-├── AGENTS.md           # project-specific instructions for contributors/agents
-├── CHANGELOG.md        # release notes
-└── README.md           # this file
+├── cmd/coreview/         # server binary (API only)
+├── cmd/coreview-agent/   # agent binary (Linux/Windows)
+├── internal/protocol/    # wire types and Ed25519 signing
+├── internal/store/       # SQLite storage (WAL, single writer)
+├── internal/server/      # HTTP API: enroll, ingest, admin settings
+├── internal/agent/       # enrollment, reporting loop, offline spool
+├── internal/collector/   # host metrics (CPU, memory, disk, network, uptime)
+├── docs/                 # architecture, status, and research notes
+└── README.md             # this file
 ```
 
 ## How it works
 
-The working hypothesis is simple. Each device runs a small agent. The agent connects outward to the CoreView server, so it works behind home routers and firewalls. The agent sends heartbeats and basic health information. The server stores the last known state of each device and shows it in the dashboard. When something needs attention, the server sends a notification by email, Telegram, or another channel.
+Each device runs a small agent. The agent connects outward to the CoreView server, so it works behind home routers and firewalls. At enrollment the agent generates its own Ed25519 key pair; the private key never leaves the device. Every report is signed with that key, and the server rejects reports with invalid signatures, duplicates, or from revoked devices.
 
-This design is a hypothesis under study, not a final decision. See `docs/ARCHITECTURE.md` for the open questions.
+The agent reports every second by default, following the server-side interval setting. If the server is unreachable, reports are buffered in a bounded local spool and sent when connectivity returns. The server stores the last known state of each device. When reports stop, the honest state is "unresponsive since HH:MM": from the server side, powered off, no network, suspended, and agent stopped look the same live. Detailed design decisions are tracked in `docs/ARCHITECTURE.md` and `docs/RESEARCH.md`.
 
 ## Contributing
 

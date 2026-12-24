@@ -8,60 +8,105 @@
   <a href="./README.md">English</a> | <a href="README.pt-BR.md">Português</a>
 </p>
 
-> ⚠️ Fase de planejamento. O CoreView ainda não tem implementação. O desenho está sendo pesquisado antes de qualquer código ser escrito. Veja `docs/ARCHITECTURE.md` e `docs/RESEARCH.md`.
+> ⚠️ Base em desenvolvimento. A API do servidor e o agente Linux/Windows existem e são testados; ainda não há painel gráfico. Veja `docs/ARCHITECTURE.md` e `docs/RESEARCH.md`.
 
 ## Sobre
 
-O CoreView é a ideia de um painel de monitoramento pequeno, modular e self-hosted. Um agente leve em cada dispositivo envia seu estado a um servidor central. O usuário abre o painel para ver o estado atual de cada dispositivo em tempo quase real. Alertas e relatórios periódicos podem ser enviados por email ou Telegram.
+O CoreView é um sistema de monitoramento pequeno, modular e self-hosted. Um agente leve em cada dispositivo envia seu estado a um servidor central. Alertas e relatórios periódicos serão enviados por email ou Telegram.
 
 O objetivo é uma ferramenta que qualquer pessoa possa hospedar em um servidor doméstico, em uma máquina local ou em uma VPS pequena, sem depender de um setup específico.
 
 ## Recursos
 
-Recursos planejados, ainda em pesquisa:
+Implementado na base:
 
-- Mostrar o estado atual de cada dispositivo em um painel web.
-- Receber relatórios periódicos de um agente leve em cada dispositivo.
-- Classificar estados dos dispositivos, como online, inacessível ou agente parado.
-- Enviar alertas e relatórios por email.
-- Enviar alertas e relatórios por Telegram.
-- Executar servidor e agentes em sistemas operacionais diferentes.
+- Inscrever dispositivos com código de pareamento de uso único e chave Ed25519 por dispositivo.
+- Receber relatórios assinados de cada agente via HTTPS.
+- Reportar a cada 1 segundo por padrão; o intervalo é uma configuração do servidor que o agente obedece.
+- Guardar os relatórios em um único arquivo SQLite (modo WAL).
+- Revogar um dispositivo na hora pela API de administração.
+
+Ainda planejados:
+
+- Painel gráfico web.
+- Alertas e relatórios agendados por email e Telegram.
+- Agente Android.
+- Instaladores de aplicativo/serviço para o agente.
 
 ## Requisitos
 
-A definir após a fase de pesquisa. Os alvos planejados são dispositivos Linux, Windows, macOS e Android, além de uma máquina servidora ou VPS para hospedar o painel.
+- Go 1.27 ou superior para compilar a partir do código.
+- Linux ou Windows para o servidor e o agente. macOS e iOS não são suportados.
+- Uma máquina servidora ou VPS para hospedar o CoreView. Os agentes precisam alcançar o servidor, por exemplo pela LAN ou por uma VPN como o Tailscale.
 
 ## Instalação
 
-Ainda não disponível. Não há código para instalar na fase atual.
+Clone o repositório e compile os dois binários:
+
+```bash
+git clone <url-do-repositorio>
+cd CoreView
+CGO_ENABLED=0 go build -o bin/coreview ./cmd/coreview
+CGO_ENABLED=0 go build -o bin/coreview-agent ./cmd/coreview-agent
+```
 
 ## Uso
 
-Ainda não disponível. A primeira versão utilizável será definida após as decisões de arquitetura em `docs/`.
+Inicie o servidor. Ele escuta em loopback por padrão e exige um token de administrador via variável de ambiente:
+
+```bash
+COREVIEW_ADMIN_TOKEN='choose-a-long-random-token' ./bin/coreview serve -listen 127.0.0.1:8080 -data-dir data
+```
+
+Crie um código de pareamento de uso único pela API de administração. O código é mostrado uma única vez:
+
+```bash
+curl -X POST -H "Authorization: Bearer $COREVIEW_ADMIN_TOKEN" http://127.0.0.1:8080/api/v1/admin/enrollments
+```
+
+Execute em cada dispositivo para inscrever e começar a reportar:
+
+```bash
+COREVIEW_ENROLL_CODE='<one-time-code>' ./bin/coreview-agent enroll -server http://127.0.0.1:8080
+./bin/coreview-agent run
+```
 
 ### Primeira execução
 
-Não se aplica ainda.
+1. Inicie o servidor com um `COREVIEW_ADMIN_TOKEN` forte.
+2. Crie um código de pareamento com a API acima.
+3. Execute `enroll` no dispositivo, passando o código pela variável de ambiente.
+4. Execute `run` no dispositivo. Ele reporta a cada segundo por padrão.
+5. Mude o intervalo depois com `PUT /api/v1/admin/settings` (`{"report_interval_seconds": 5}`); os agentes adotam o novo valor no próximo relatório.
 
 ### Opções
 
-Não se aplica ainda. As variáveis de configuração estão rascunhadas em `.env.example` e vão mudar com a decisão da stack.
+- **Servidor `-listen`**: endereço de escuta. HTTP puro fora de loopback é recusado, a menos que certificados TLS estejam configurados ou `COREVIEW_ALLOW_PLAINTEXT_HTTP=1` seja definido explicitamente, por exemplo atrás de um proxy reverso com TLS.
+- **Servidor `-data-dir`**: diretório com o banco de dados SQLite.
+- **Servidor `-tls-cert-file` / `-tls-key-file`**: servir HTTPS diretamente.
+- **Agente `-server`**: URL base do servidor. Guardada na inscrição; `-data-dir` muda onde ficam a chave do dispositivo e a fila offline.
+- **Agente `-interval-seconds`**: fixar um intervalo local; `0` segue a configuração do servidor.
 
 ## Estrutura do projeto
 
 ```
 CoreView/
-├── docs/               # notas de arquitetura, estado e pesquisa
-├── AGENTS.md           # instruções específicas do projeto para contribuidores/agentes
-├── CHANGELOG.md        # notas de versão
-└── README.md           # este arquivo
+├── cmd/coreview/         # binário do servidor (somente API)
+├── cmd/coreview-agent/   # binário do agente (Linux/Windows)
+├── internal/protocol/    # tipos da comunicação e assinatura Ed25519
+├── internal/store/       # armazenamento SQLite (WAL, escritor único)
+├── internal/server/      # API HTTP: inscrição, ingestão, configurações
+├── internal/agent/       # inscrição, loop de relatórios, fila offline
+├── internal/collector/   # métricas do host (CPU, memória, disco, rede, uptime)
+├── docs/                 # notas de arquitetura, estado e pesquisa
+└── README.md             # este arquivo
 ```
 
 ## Como funciona
 
-A hipótese de trabalho é simples. Cada dispositivo executa um agente pequeno. O agente conecta para fora, em direção ao servidor do CoreView, então funciona atrás de roteadores domésticos e firewalls. O agente envia heartbeats e informações básicas de saúde. O servidor guarda o último estado conhecido de cada dispositivo e mostra isso no painel. Quando algo precisa de atenção, o servidor envia uma notificação por email, Telegram ou outro canal.
+Cada dispositivo executa um agente pequeno. O agente conecta para fora, em direção ao servidor do CoreView, então funciona atrás de roteadores domésticos e firewalls. Na inscrição, o agente gera seu próprio par de chaves Ed25519; a chave privada nunca sai do dispositivo. Cada relatório é assinado com essa chave, e o servidor rejeita relatórios com assinatura inválida, duplicados ou de dispositivos revogados.
 
-Esse desenho é uma hipótese em estudo, não uma decisão final. Veja `docs/ARCHITECTURE.md` para as perguntas abertas.
+O agente reporta a cada segundo por padrão, seguindo o intervalo configurado no servidor. Se o servidor ficar inacessível, os relatórios são guardados numa fila local limitada e enviados quando a conexão volta. O servidor guarda o último estado conhecido de cada dispositivo. Quando os relatórios param, o estado honesto é “sem contato desde HH:MM”: do lado do servidor, desligado, sem rede, suspenso e agente parado parecem iguais ao vivo. As decisões detalhadas estão em `docs/ARCHITECTURE.md` e `docs/RESEARCH.md`.
 
 ## Contribuindo
 
