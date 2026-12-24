@@ -5,9 +5,13 @@ Project-specific information only. Global rules live in the user's global
 
 ## Stack
 
-Not decided yet. The project is in a research/planning phase: no product
-code exists and no language, framework, or storage choice is accepted.
-Decisions must be recorded as ADRs in `docs/adr/` before implementation.
+Go (single static binaries, `CGO_ENABLED=0`): server with `net/http`
+and embedded SQLite via `modernc.org/sqlite` (WAL, one writer
+connection); agent uses `gopsutil` for host metrics on Linux/Windows.
+The base implementation is API-only (no GUI yet), built to validate
+enrollment, signed ingest, storage, and reporting. Formal ADRs for
+decisions D1–D7 in `docs/ARCHITECTURE.md` are still pending; features
+beyond this base wait for them.
 
 ## Target systems
 
@@ -26,8 +30,17 @@ decision. Until then, do not invent issue numbers.
 
 ## Commands
 
-None yet. There is no build, test, lint, or run command until a stack is
-chosen and recorded here.
+- Build (current system, Arch Linux):
+  `CGO_ENABLED=0 go build -o bin/coreview ./cmd/coreview && CGO_ENABLED=0 go build -o bin/coreview-agent ./cmd/coreview-agent`
+- Test: `go test ./...`
+- Vet: `go vet ./...`
+- Windows cross-compile check:
+  `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`
+- Run server:
+  `COREVIEW_ADMIN_TOKEN=... ./bin/coreview serve -listen 127.0.0.1:8080 -data-dir data`
+- Enroll agent:
+  `./bin/coreview-agent enroll -server http://127.0.0.1:8080 -code <one-time-code>`
+- Run agent: `./bin/coreview-agent run`
 
 ## Documentation
 
