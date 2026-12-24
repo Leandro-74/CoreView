@@ -1,0 +1,301 @@
+package server
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"coreview/internal/protocol"
+	"coreview/internal/store"
+)
+
+const testAdminToken = "test-admin-token-0123456789"
+
+func setup(t *testing.T) (*Server, *httptest.Server) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	srv, err := New(Config{Store: st, AdminToken: testAdminToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return srv, ts
+}
+
+func adminDo(t *testing.T, ts *httptest.Server, method, path string, body []byte) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(method, ts.URL+path, bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+testAdminToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func createCode(t *testing.T, ts *httptest.Server) string {
+	t.Helper()
+	resp := adminDo(t, ts, "POST", "/api/v1/admin/enrollments", nil)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create enrollment status = %d", resp.StatusCode)
+	}
+	var out struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	return out.Code
+}
+
+func enrollAgent(t *testing.T, ts *httptest.Server, code, name string) (string, ed25519.PrivateKey, ed25519.PublicKey) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := protocol.EncodePublicKey(pub)
+	reqBody, _ := json.Marshal(protocol.EnrollRequest{
+		Code:         code,
+		DeviceName:   name,
+		PublicKeyB64: pubB64,
+		SignatureB64: protocol.SignEnroll(priv, code, name, pubB64),
+	})
+	resp, err := http.Post(ts.URL+"/api/v1/enroll", "application/json", bytes.NewReader(reqBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("enroll status = %d", resp.StatusCode)
+	}
+	var out protocol.EnrollResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if out.IntervalSeconds != protocol.DefaultIntervalSecond {
+		t.Fatalf("enroll interval = %d, want default %d", out.IntervalSeconds, protocol.DefaultIntervalSecond)
+	}
+	return out.DeviceID, priv, pub
+}
+
+func ingest(t *testing.T, ts *httptest.Server, deviceID string, priv ed25519.PrivateKey, rep protocol.Report) *http.Response {
+	t.Helper()
+	body, _ := json.Marshal(rep)
+	tsNano := time.Now().UnixNano()
+	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/ingest", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(protocol.HeaderDeviceID, deviceID)
+	req.Header.Set(protocol.HeaderTimestamp, itoa(tsNano))
+	req.Header.Set(protocol.HeaderSignature, protocol.SignIngest(priv, deviceID, tsNano, body))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func itoa(v int64) string {
+	if v == 0 {
+		return "0"
+	}
+	neg := v < 0
+	if neg {
+		v = -v
+	}
+	var buf [20]byte
+	i := len(buf)
+	for v > 0 {
+		i--
+		buf[i] = byte('0' + v%10)
+		v /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}
+
+func TestFullFlowEnrollIngestDuplicateRevoke(t *testing.T) {
+	_, ts := setup(t)
+	code := createCode(t, ts)
+	deviceID, priv, _ := enrollAgent(t, ts, code, "test-laptop")
+
+	// Enrollment code is single-use.
+	_, _, _ = enrollAgentExpect(t, ts, code, "second")
+
+	cpu := 10.0
+	rep := protocol.Report{
+		BootID: "boot-1", AgentStartID: "start-1", Seq: 1,
+		CollectedAt: time.Now(), CPUPercent: &cpu,
+	}
+	resp := ingest(t, ts, deviceID, priv, rep)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("ingest status = %d", resp.StatusCode)
+	}
+	var ack protocol.Ack
+	_ = json.NewDecoder(resp.Body).Decode(&ack)
+	resp.Body.Close()
+	if !ack.Accepted || ack.Duplicate || ack.IntervalSeconds != 1 {
+		t.Fatalf("ack = %+v", ack)
+	}
+
+	resp = ingest(t, ts, deviceID, priv, rep)
+	var ack2 protocol.Ack
+	_ = json.NewDecoder(resp.Body).Decode(&ack2)
+	resp.Body.Close()
+	if !ack2.Duplicate {
+		t.Fatalf("replayed report not marked duplicate: %+v", ack2)
+	}
+
+	// Revoke then ingest must fail.
+	resp = adminDo(t, ts, "POST", "/api/v1/admin/devices/"+deviceID+"/revoke", nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("revoke status = %d", resp.StatusCode)
+	}
+	rep.Seq = 2
+	resp = ingest(t, ts, deviceID, priv, rep)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("ingest after revoke status = %d, want 401", resp.StatusCode)
+	}
+}
+
+func enrollAgentExpect(t *testing.T, ts *httptest.Server, code, name string) (string, ed25519.PrivateKey, ed25519.PublicKey) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := protocol.EncodePublicKey(pub)
+	reqBody, _ := json.Marshal(protocol.EnrollRequest{
+		Code:         code,
+		DeviceName:   name,
+		PublicKeyB64: pubB64,
+		SignatureB64: protocol.SignEnroll(priv, code, name, pubB64),
+	})
+	resp, err := http.Post(ts.URL+"/api/v1/enroll", "application/json", bytes.NewReader(reqBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("reused code enroll status = %d, want 401", resp.StatusCode)
+	}
+	return "", priv, pub
+}
+
+func TestAdminAuthAndSettings(t *testing.T) {
+	_, ts := setup(t)
+
+	resp, _ := http.Get(ts.URL + "/api/v1/admin/devices")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("no-token admin status = %d, want 401", resp.StatusCode)
+	}
+
+	resp = adminDo(t, ts, "PUT", "/api/v1/admin/settings", []byte(`{"report_interval_seconds":2}`))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("put settings status = %d", resp.StatusCode)
+	}
+	resp = adminDo(t, ts, "GET", "/api/v1/admin/settings", nil)
+	var st protocol.Settings
+	_ = json.NewDecoder(resp.Body).Decode(&st)
+	resp.Body.Close()
+	if st.ReportIntervalSeconds != 2 {
+		t.Fatalf("settings = %+v, want interval 2", st)
+	}
+
+	resp = adminDo(t, ts, "PUT", "/api/v1/admin/settings", []byte(`{"report_interval_seconds":0}`))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("put interval 0 status = %d, want 400", resp.StatusCode)
+	}
+
+	// New enrollments must observe the configured interval.
+	code := createCode(t, ts)
+	_, priv := enrollAgentExpectInterval(t, ts, code)
+	_ = priv
+}
+
+func enrollAgentExpectInterval(t *testing.T, ts *httptest.Server, code string) (string, ed25519.PrivateKey) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := protocol.EncodePublicKey(pub)
+	reqBody, _ := json.Marshal(protocol.EnrollRequest{
+		Code: code, DeviceName: "interval-check", PublicKeyB64: pubB64,
+		SignatureB64: protocol.SignEnroll(priv, code, "interval-check", pubB64),
+	})
+	resp, err := http.Post(ts.URL+"/api/v1/enroll", "application/json", bytes.NewReader(reqBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out protocol.EnrollResponse
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if out.IntervalSeconds != 2 {
+		t.Fatalf("enroll after settings change interval = %d, want 2", out.IntervalSeconds)
+	}
+	return out.DeviceID, priv
+}
+
+func TestPlaintextAllowed(t *testing.T) {
+	cases := []struct {
+		addr    string
+		optIn   bool
+		allowed bool
+	}{
+		{"127.0.0.1:8080", false, true},
+		{"localhost:8080", false, true},
+		{"[::1]:8080", false, true},
+		{"0.0.0.0:8080", false, false},
+		{"192.168.1.10:8080", false, false},
+		{"192.168.1.10:8080", true, true},
+		{":8080", false, false},
+	}
+	for _, c := range cases {
+		if got := PlaintextAllowed(c.addr, c.optIn); got != c.allowed {
+			t.Errorf("PlaintextAllowed(%q, %v) = %v, want %v", c.addr, c.optIn, got, c.allowed)
+		}
+	}
+}
+
+func TestBadSignatureRejected(t *testing.T) {
+	_, ts := setup(t)
+	code := createCode(t, ts)
+	deviceID, priv, _ := enrollAgent(t, ts, code, "sig-test")
+	// Sign with another device's key by tampering the body after signing:
+	// emulate by sending a report signed for different bytes.
+	body, _ := json.Marshal(protocol.Report{BootID: "b", AgentStartID: "a", Seq: 1})
+	tsNano := time.Now().UnixNano()
+	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/ingest", bytes.NewReader(body))
+	req.Header.Set(protocol.HeaderDeviceID, deviceID)
+	req.Header.Set(protocol.HeaderTimestamp, itoa(tsNano))
+	req.Header.Set(protocol.HeaderSignature, protocol.SignIngest(priv, deviceID, tsNano, []byte("other")))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("bad signature status = %d, want 401", resp.StatusCode)
+	}
+}

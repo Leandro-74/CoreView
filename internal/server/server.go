@@ -1,0 +1,419 @@
+// Package server is the CoreView HTTP API (no graphical interface).
+//
+// Security posture:
+//   - Admin endpoints require a bearer token (constant-time compare on
+//     hashes); the token itself is never stored or logged.
+//   - Ingest requires a fresh Ed25519 signature from the enrolled
+//     device key; revoked devices are rejected immediately.
+//   - Pairing codes are returned once, stored hashed, expire quickly,
+//     and are single-use (redeemed atomically in the store).
+//   - Request bodies are size-capped and JSON is decoded strictly.
+//   - Plaintext HTTP is only acceptable on loopback unless the
+//     operator explicitly opts in (see PlaintextAllowed).
+package server
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"coreview/internal/protocol"
+	"coreview/internal/store"
+)
+
+const (
+	defaultMaxBodyBytes  = 64 * 1024
+	defaultEnrollmentTTL = 10 * time.Minute
+	enrollRatePerMinute  = 10
+	ingestRatePerMinute  = 300
+	adminRatePerMinute   = 120
+	minAdminTokenChars   = 16
+)
+
+type Config struct {
+	Store         *store.Store
+	AdminToken    string
+	Logger        *slog.Logger
+	MaxBodyBytes  int64
+	EnrollmentTTL time.Duration
+	Now           func() time.Time
+}
+
+type Server struct {
+	cfg            Config
+	adminTokenHash [32]byte
+	limiter        *limiter
+	mux            *http.ServeMux
+}
+
+func New(cfg Config) (*Server, error) {
+	if cfg.Store == nil {
+		return nil, errors.New("server: store is required")
+	}
+	if len(cfg.AdminToken) < minAdminTokenChars {
+		return nil, fmt.Errorf("server: admin token must be at least %d characters", minAdminTokenChars)
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if cfg.MaxBodyBytes <= 0 {
+		cfg.MaxBodyBytes = defaultMaxBodyBytes
+	}
+	if cfg.EnrollmentTTL <= 0 {
+		cfg.EnrollmentTTL = defaultEnrollmentTTL
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	s := &Server{cfg: cfg, limiter: newLimiter(cfg.Now)}
+	s.adminTokenHash = sha256.Sum256([]byte(cfg.AdminToken))
+	s.mux = http.NewServeMux()
+	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	s.mux.HandleFunc("POST /api/v1/enroll", s.handleEnroll)
+	s.mux.HandleFunc("POST /api/v1/ingest", s.handleIngest)
+	s.mux.Handle("POST /api/v1/admin/enrollments", s.adminOnly(http.HandlerFunc(s.handleCreateEnrollment)))
+	s.mux.Handle("GET /api/v1/admin/devices", s.adminOnly(http.HandlerFunc(s.handleListDevices)))
+	s.mux.Handle("POST /api/v1/admin/devices/{id}/revoke", s.adminOnly(http.HandlerFunc(s.handleRevokeDevice)))
+	s.mux.Handle("GET /api/v1/admin/settings", s.adminOnly(http.HandlerFunc(s.handleGetSettings)))
+	s.mux.Handle("PUT /api/v1/admin/settings", s.adminOnly(http.HandlerFunc(s.handlePutSettings)))
+	return s, nil
+}
+
+func (s *Server) Handler() http.Handler {
+	return s.securityHeaders(s.mux)
+}
+
+// PlaintextAllowed reports whether serving HTTP (no TLS) on listenAddr
+// is acceptable: loopback always; anything else only with opt-in.
+func PlaintextAllowed(listenAddr string, allowInsecureOptIn bool) bool {
+	if allowInsecureOptIn {
+		return true
+	}
+	host, _, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) adminOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.limiter.allow("admin:"+remoteIP(r), adminRatePerMinute, time.Minute) {
+			writeError(w, http.StatusTooManyRequests, "rate limited")
+			return
+		}
+		token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		sum := sha256.Sum256([]byte(token))
+		if token == "" || subtle.ConstantTimeCompare(sum[:], s.adminTokenHash[:]) != 1 {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
+	if !s.limiter.allow("enroll:"+remoteIP(r), enrollRatePerMinute, time.Minute) {
+		writeError(w, http.StatusTooManyRequests, "rate limited")
+		return
+	}
+	var req protocol.EnrollRequest
+	if !decodeStrict(w, r, &req, 16*1024) {
+		return
+	}
+	name := strings.TrimSpace(req.DeviceName)
+	if name == "" || len(name) > protocol.MaxDeviceNameLength || req.Code == "" || len(req.Code) > 256 {
+		writeError(w, http.StatusBadRequest, "invalid enrollment request")
+		return
+	}
+	pub, err := protocol.DecodePublicKey(req.PublicKeyB64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid public key")
+		return
+	}
+	sig, err := base64.StdEncoding.DecodeString(req.SignatureB64)
+	if err != nil || !ed25519.Verify(pub, protocol.CanonicalEnrollMessage(req.Code, name, req.PublicKeyB64), sig) {
+		writeError(w, http.StatusUnauthorized, "invalid enrollment")
+		return
+	}
+	dev, err := s.cfg.Store.RedeemEnrollment(
+		protocol.HashSecret(req.Code), name, req.PublicKeyB64, protocol.Fingerprint(pub))
+	switch {
+	case errors.Is(err, store.ErrEnrollmentBad):
+		writeError(w, http.StatusUnauthorized, "invalid enrollment")
+		return
+	case errors.Is(err, store.ErrDuplicateKey):
+		writeError(w, http.StatusConflict, "device already enrolled")
+		return
+	case err != nil:
+		s.cfg.Logger.Error("enroll redeem failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	interval, err := s.cfg.Store.GetInterval()
+	if err != nil {
+		s.cfg.Logger.Error("get interval failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	s.cfg.Logger.Info("device enrolled", "device_id", dev.ID, "fingerprint", dev.Fingerprint)
+	writeJSON(w, http.StatusCreated, protocol.EnrollResponse{
+		DeviceID: dev.ID, Fingerprint: dev.Fingerprint, IntervalSeconds: interval,
+	})
+}
+
+func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
+	deviceID := r.Header.Get(protocol.HeaderDeviceID)
+	tsRaw := r.Header.Get(protocol.HeaderTimestamp)
+	sigHex := r.Header.Get(protocol.HeaderSignature)
+	if deviceID == "" || tsRaw == "" || sigHex == "" {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	tsNano, err := strconv.ParseInt(tsRaw, 10, 64)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	dev, err := s.cfg.Store.GetDevice(deviceID)
+	if err != nil || dev.RevokedAt != nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if !s.limiter.allow("ingest:"+deviceID, ingestRatePerMinute, time.Minute) {
+		writeError(w, http.StatusTooManyRequests, "rate limited")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.cfg.MaxBodyBytes))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "request too large")
+		return
+	}
+	pub, err := protocol.DecodePublicKey(dev.PublicKeyB64)
+	if err != nil {
+		s.cfg.Logger.Error("stored public key invalid", "device_id", deviceID)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if err := protocol.VerifyIngest(pub, deviceID, tsNano, body, sigHex, s.cfg.Now()); err != nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	var rep protocol.Report
+	dec := json.NewDecoder(strings.NewReader(string(body)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rep); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid report")
+		return
+	}
+	if err := protocol.ValidateReport(rep); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid report")
+		return
+	}
+	now := s.cfg.Now().UTC()
+	duplicate, err := s.cfg.Store.InsertReport(deviceID, rep, now)
+	if err != nil {
+		s.cfg.Logger.Error("insert report failed", "device_id", deviceID, "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	interval, err := s.cfg.Store.GetInterval()
+	if err != nil {
+		s.cfg.Logger.Error("get interval failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, protocol.Ack{
+		Accepted: true, Duplicate: duplicate,
+		IntervalSeconds: interval, ServerTime: now,
+	})
+}
+
+func (s *Server) handleCreateEnrollment(w http.ResponseWriter, r *http.Request) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		s.cfg.Logger.Error("random generation failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	code := hex.EncodeToString(raw)
+	id, expiresAt, err := s.cfg.Store.CreateEnrollment(
+		protocol.HashSecret(code), s.cfg.EnrollmentTTL)
+	if err != nil {
+		s.cfg.Logger.Error("create enrollment failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	s.cfg.Logger.Info("enrollment code created", "enrollment_id", id)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"code": code, "expires_at": expiresAt,
+	})
+}
+
+type deviceView struct {
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Fingerprint string     `json:"fingerprint"`
+	CreatedAt   time.Time  `json:"created_at"`
+	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
+	LastSeenAt  *time.Time `json:"last_seen_at,omitempty"`
+}
+
+func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
+	devices, err := s.cfg.Store.ListDevices()
+	if err != nil {
+		s.cfg.Logger.Error("list devices failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	views := make([]deviceView, 0, len(devices))
+	for _, d := range devices {
+		views = append(views, deviceView{
+			ID: d.ID, Name: d.Name, Fingerprint: d.Fingerprint,
+			CreatedAt: d.CreatedAt, RevokedAt: d.RevokedAt, LastSeenAt: d.LastSeenAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, views)
+}
+
+func (s *Server) handleRevokeDevice(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.cfg.Store.RevokeDevice(id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "device not found")
+			return
+		}
+		s.cfg.Logger.Error("revoke device failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	s.cfg.Logger.Info("device revoked", "device_id", id)
+	writeJSON(w, http.StatusOK, map[string]bool{"revoked": true})
+}
+
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	interval, err := s.cfg.Store.GetInterval()
+	if err != nil {
+		s.cfg.Logger.Error("get interval failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, protocol.Settings{ReportIntervalSeconds: interval})
+}
+
+func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
+	var st protocol.Settings
+	if !decodeStrict(w, r, &st, 4*1024) {
+		return
+	}
+	if err := protocol.ValidateSettings(st); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid settings")
+		return
+	}
+	if err := s.cfg.Store.SetInterval(st.ReportIntervalSeconds); err != nil {
+		s.cfg.Logger.Error("set interval failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func decodeStrict(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "request too large")
+		return false
+	}
+	dec := json.NewDecoder(strings.NewReader(string(body)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return false
+	}
+	return true
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func remoteIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// limiter is a minimal fixed-window in-process rate limiter.
+// It is intentionally simple: per-IP/per-device abuse caps for a
+// small self-hosted deployment, not a distributed limiter.
+type limiter struct {
+	mu   sync.Mutex
+	hits map[string]windowHit
+	now  func() time.Time
+}
+
+type windowHit struct {
+	start time.Time
+	count int
+}
+
+func newLimiter(now func() time.Time) *limiter {
+	return &limiter{hits: make(map[string]windowHit), now: now}
+}
+
+func (l *limiter) allow(key string, limit int, window time.Duration) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	h, ok := l.hits[key]
+	if !ok || now.Sub(h.start) >= window {
+		l.hits[key] = windowHit{start: now, count: 1}
+		return true
+	}
+	if h.count >= limit {
+		return false
+	}
+	h.count++
+	l.hits[key] = h
+	return true
+}
