@@ -140,7 +140,8 @@ func serve(args []string) error {
 	defer st.Close()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	srv, err := server.New(server.Config{Store: st, AdminToken: adminToken, Logger: logger})
+	bootTime := time.Now().UTC()
+	srv, err := server.New(server.Config{Store: st, AdminToken: adminToken, Logger: logger, BootTime: bootTime})
 	if err != nil {
 		return err
 	}
@@ -156,6 +157,7 @@ func serve(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go runRetentionLoop(ctx, st, logger)
+	go runFleetOutageLoop(ctx, st, logger, bootTime)
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -197,6 +199,38 @@ func runRetentionLoop(ctx context.Context, st *store.Store, logger *slog.Logger)
 	}
 	run()
 	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
+		}
+	}
+}
+
+// runFleetOutageLoop evaluates fleet correlation each minute and
+// stores server_correlated_outage markers once per window (#8).
+// Failures are logged, never fatal.
+func runFleetOutageLoop(ctx context.Context, st *store.Store, logger *slog.Logger, bootTime time.Time) {
+	run := func() {
+		expected, err := st.GetInterval()
+		if err != nil {
+			logger.Error("fleet outage evaluation failed", "error", err)
+			return
+		}
+		created, start, err := st.DetectFleetOutage(time.Now().UTC(), bootTime, expected)
+		if err != nil {
+			logger.Error("fleet outage evaluation failed", "error", err)
+			return
+		}
+		if created > 0 {
+			logger.Info("fleet outage recorded", "devices", created, "window_start", start)
+		}
+	}
+	run()
+	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
 		select {
