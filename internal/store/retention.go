@@ -198,11 +198,11 @@ func (s *Store) Rollups(deviceID string, bucketSeconds int, from, to time.Time) 
 
 // RetentionStats summarizes one RunRetention pass.
 type RetentionStats struct {
-	WindowFrom       time.Time
-	WindowTo         time.Time
-	RawDeleted       int64
-	Rollup5mDeleted  int64
-	Rollup1hDeleted  int64
+	WindowFrom      time.Time
+	WindowTo        time.Time
+	RawDeleted      int64
+	Rollup5mDeleted int64
+	Rollup1hDeleted int64
 }
 
 // RunRetention recomputes rollups over the retained raw window

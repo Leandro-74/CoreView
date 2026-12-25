@@ -37,6 +37,7 @@ type Device struct {
 	Name         string
 	PublicKeyB64 string
 	Fingerprint  string
+	DeviceClass  string
 	CreatedAt    time.Time
 	RevokedAt    *time.Time
 	LastSeenAt   *time.Time
@@ -139,13 +140,47 @@ func (s *Store) migrate() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_metric_rollups_device_bucket
 			ON metric_rollups(device_id, bucket_start DESC, bucket_seconds)`,
+		// #8: stored timeline events (hybrid model in CONTRACT.md;
+		// contact transitions are derived on read, these are not).
+		// device_id is nullable for future fleet-global events.
+		`CREATE TABLE IF NOT EXISTS device_events (
+			id TEXT PRIMARY KEY,
+			device_id TEXT REFERENCES devices(id),
+			type TEXT NOT NULL,
+			at TEXT NOT NULL,
+			cause TEXT,
+			confidence TEXT,
+			data TEXT NOT NULL DEFAULT '{}',
+			created_at TEXT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_device_events_device_at
+			ON device_events(device_id, at)`,
+		// #8: maintenance windows are stored overlay records with
+		// absolute start/end instants plus an IANA timezone label;
+		// device_id NULL means fleet-wide (future use).
+		`CREATE TABLE IF NOT EXISTS maintenance_windows (
+			id TEXT PRIMARY KEY,
+			device_id TEXT REFERENCES devices(id),
+			starts_at TEXT NOT NULL,
+			ends_at TEXT NOT NULL,
+			timezone TEXT NOT NULL,
+			reason TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_maintenance_windows_device
+			ON maintenance_windows(device_id, starts_at)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.Exec(q); err != nil {
 			return err
 		}
 	}
-	if err := s.addLastSeenColumn(); err != nil {
+	if err := s.addColumnIfMissing("devices", "last_seen_at",
+		`ALTER TABLE devices ADD COLUMN last_seen_at TEXT`); err != nil {
+		return err
+	}
+	if err := s.addColumnIfMissing("devices", "device_class",
+		`ALTER TABLE devices ADD COLUMN device_class TEXT NOT NULL DEFAULT 'notebook_desktop'`); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(
@@ -154,11 +189,11 @@ func (s *Store) migrate() error {
 	return err
 }
 
-// addLastSeenColumn adds devices.last_seen_at on pre-#7 databases.
-// Retention preserves the newest ingested_at here before purging raw
-// reports, so last-seen survives full raw expiry (CONTRACT.md).
-func (s *Store) addLastSeenColumn() error {
-	rows, err := s.db.Query(`PRAGMA table_info(devices)`)
+// addColumnIfMissing adds a column on pre-existing databases whose
+// CREATE TABLE already ran (sequential migrations, ADR-0004). Table
+// and column identifiers are internal constants only, never input.
+func (s *Store) addColumnIfMissing(table, column, ddl string) error {
+	rows, err := s.db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
 	if err != nil {
 		return err
 	}
@@ -171,14 +206,14 @@ func (s *Store) addLastSeenColumn() error {
 		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
 			return err
 		}
-		if name == "last_seen_at" {
+		if name == column {
 			return rows.Err()
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`ALTER TABLE devices ADD COLUMN last_seen_at TEXT`)
+	_, err = s.db.Exec(ddl)
 	return err
 }
 
@@ -248,7 +283,7 @@ func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
 	var d Device
 	var createdAt string
 	var revokedAt, lastSeen *string
-	err := row.Scan(&d.ID, &d.Name, &d.PublicKeyB64, &d.Fingerprint,
+	err := row.Scan(&d.ID, &d.Name, &d.PublicKeyB64, &d.Fingerprint, &d.DeviceClass,
 		&createdAt, &revokedAt, &lastSeen)
 	if err != nil {
 		return Device{}, err
@@ -266,7 +301,7 @@ func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
 }
 
 const deviceSelect = `
-	SELECT d.id, d.name, d.public_key_b64, d.fingerprint, d.created_at,
+	SELECT d.id, d.name, d.public_key_b64, d.fingerprint, d.device_class, d.created_at,
 	       d.revoked_at,
 	       NULLIF(MAX(COALESCE(
 	           (SELECT MAX(r.ingested_at) FROM reports r WHERE r.device_id = d.id), ''),
