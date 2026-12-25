@@ -114,4 +114,4 @@ Encontrou um bug ou tem uma ideia? Abra uma issue depois que o remote no GitHub 
 
 ## Licença
 
-A definir antes da primeira versão.
+Licenciado sob a Licença Apache, versão 2.0. Veja [LICENSE](LICENSE) para o texto completo.

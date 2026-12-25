@@ -114,4 +114,4 @@ Found a bug or have an idea? Open an issue after the GitHub remote is created. U
 
 ## License
 
-To be defined before the first release.
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full text.

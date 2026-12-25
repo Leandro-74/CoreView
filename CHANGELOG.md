@@ -12,5 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repository skeleton: README pair (EN/pt-BR), project `AGENTS.md`,
   `docs/` with index, draft architecture, research notes, and status.
 - `.gitignore`, `.gitattributes`, and a fictitious `.env.example`.
-
-No product code exists yet; there is nothing to install or run.
+- Architecture decision records ADR-0001–ADR-0004 deciding transport,
+  stack, enrollment, and storage (D1–D4).
+- Project license: Apache-2.0 (`LICENSE`), linked from both READMEs.
