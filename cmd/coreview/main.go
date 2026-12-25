@@ -158,6 +158,7 @@ func serve(args []string) error {
 	defer stop()
 	go runRetentionLoop(ctx, st, logger)
 	go runFleetOutageLoop(ctx, st, logger, bootTime)
+	go runAlertLoop(ctx, srv, logger)
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -231,6 +232,27 @@ func runFleetOutageLoop(ctx context.Context, st *store.Store, logger *slog.Logge
 	}
 	run()
 	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
+		}
+	}
+}
+
+// runAlertLoop evaluates alert rules every 30 seconds (#10).
+// Failures are logged, never fatal: the next tick retries.
+func runAlertLoop(ctx context.Context, srv *server.Server, logger *slog.Logger) {
+	run := func() {
+		if err := srv.EvaluateAlerts(time.Now().UTC()); err != nil {
+			logger.Error("alert evaluation failed", "error", err)
+		}
+	}
+	run()
+	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {
