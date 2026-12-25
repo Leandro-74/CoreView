@@ -88,6 +88,15 @@ COREVIEW_ENROLL_CODE='<one-time-code>' ./bin/coreview-agent enroll -server http:
 
 Backup é uma cópia consistente via `VACUUM INTO` (nunca cópia ingênua do banco WAL ativo); a restauração valida a integridade antes de substituir `coreview.db`. Com o servidor em execução, a retenção também roda a cada hora: relatórios brutos 7 dias, rollups de 5 minutos 90 dias, rollups horários 24 meses.
 
+### API de leitura
+
+Todos os endpoints abaixo exigem o token de administrador e expõem o estado derivado (veja `docs/CONTRACT.md`):
+
+- `GET /api/v1/devices` — dispositivos com estado de contato, causa e última vez visto (`?state=`, `?limit=`, `?offset=`)
+- `GET /api/v1/devices/{id}` — estado do dispositivo mais o relatório mais recente
+- `GET /api/v1/devices/{id}/reports` — histórico bruto de relatórios (`since`, `until`, `order`, `limit`, `offset`)
+- `GET /api/v1/devices/{id}/timeline` — eventos de linha do tempo derivados e gravados
+
 ### Opções
 
 - **Servidor `-listen`**: endereço de escuta. HTTP puro fora de loopback é recusado, a menos que certificados TLS estejam configurados ou `COREVIEW_ALLOW_PLAINTEXT_HTTP=1` seja definido explicitamente, por exemplo atrás de um proxy reverso com TLS.

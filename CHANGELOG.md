@@ -19,3 +19,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read API frozen in `docs/CONTRACT.md` (#6).
 - Tiered retention, metric rollups, hourly cleanup, and `backup` /
   `restore` commands for the server database (#7).
+- Contact-state derivation, timeline events, fleet-outage
+  correlation, and the frozen read API endpoints (#8).

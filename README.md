@@ -88,6 +88,15 @@ COREVIEW_ENROLL_CODE='<one-time-code>' ./bin/coreview-agent enroll -server http:
 
 Backup is a consistent `VACUUM INTO` copy (never a naive copy of the live WAL database); restore validates integrity before replacing `coreview.db`. While serving, the server also runs retention hourly: raw reports 7 days, 5-minute rollups 90 days, hourly rollups 24 months.
 
+### Read API
+
+All endpoints below require the admin token and expose derived state (see `docs/CONTRACT.md`):
+
+- `GET /api/v1/devices` — devices with contact state, cause, and last-seen (`?state=`, `?limit=`, `?offset=`)
+- `GET /api/v1/devices/{id}` — device state plus latest report
+- `GET /api/v1/devices/{id}/reports` — raw report history (`since`, `until`, `order`, `limit`, `offset`)
+- `GET /api/v1/devices/{id}/timeline` — derived and stored timeline events
+
 ### Options
 
 - **Server `-listen`**: listen address. Plaintext HTTP outside loopback is refused unless TLS certificates are configured or `COREVIEW_ALLOW_PLAINTEXT_HTTP=1` is set explicitly, for example behind a TLS reverse proxy.
