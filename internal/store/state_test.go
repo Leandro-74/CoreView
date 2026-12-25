@@ -122,3 +122,108 @@ func TestStateSchemaReopenAddsColumns(t *testing.T) {
 		t.Fatalf("device_events missing after reopen: %v", err)
 	}
 }
+
+func TestDeriveCurrentStatesAndTiers(t *testing.T) {
+	s := openTemp(t)
+	base := time.Now().UTC().Truncate(time.Second)
+
+	// Unknown: enrolled, never reported.
+	unknown := enrollTestDevice(t, s, "code-d-unknown", "unknown")
+	st, err := s.DeriveCurrent(unknown.ID, base, time.Time{}, 30)
+	if err != nil || st.ContactState != ContactUnknownNeverSeen {
+		t.Fatalf("unknown = %+v, %v", st, err)
+	}
+
+	// Server profile at 30 s expected: late 60 s, unresponsive 150 s.
+	srv := enrollTestDevice(t, s, "code-d-server", "srv")
+	if err := s.SetDeviceClass(srv.ID, DeviceClassServer); err != nil {
+		t.Fatal(err)
+	}
+	insertCPUReport(t, s, srv.ID, 1, base, 10)
+	st, _ = s.DeriveCurrent(srv.ID, base.Add(10*time.Second), time.Time{}, 30)
+	if st.ContactState != ContactOnline {
+		t.Fatalf("fresh = %+v, want online", st)
+	}
+	st, _ = s.DeriveCurrent(srv.ID, base.Add(61*time.Second), time.Time{}, 30)
+	if st.ContactState != ContactLate || !st.ContactSince.Equal(base.Add(60*time.Second)) {
+		t.Fatalf("late = %+v", st)
+	}
+	st, _ = s.DeriveCurrent(srv.ID, base.Add(3*time.Minute), time.Time{}, 30)
+	if st.ContactState != ContactUnresponsive || !st.ContactSince.Equal(base.Add(150*time.Second)) {
+		t.Fatalf("unresponsive = %+v", st)
+	}
+
+	// Notebook floors at 1 s expected: late 60 s, unresponsive 3 min.
+	nb := enrollTestDevice(t, s, "code-d-nb", "nb")
+	insertCPUReport(t, s, nb.ID, 1, base, 10)
+	st, _ = s.DeriveCurrent(nb.ID, base.Add(61*time.Second), time.Time{}, 1)
+	if st.ContactState != ContactLate {
+		t.Fatalf("notebook late = %+v", st)
+	}
+	st, _ = s.DeriveCurrent(nb.ID, base.Add(181*time.Second), time.Time{}, 1)
+	if st.ContactState != ContactUnresponsive {
+		t.Fatalf("notebook unresponsive = %+v", st)
+	}
+
+	// Anti-flap: after an unresponsive-class gap, one beat is still
+	// late (recovering); the second consecutive beat restores online.
+	rec := enrollTestDevice(t, s, "code-d-rec", "rec")
+	if err := s.SetDeviceClass(rec.ID, DeviceClassServer); err != nil {
+		t.Fatal(err)
+	}
+	insertCPUReport(t, s, rec.ID, 1, base, 10)
+	insertCPUReport(t, s, rec.ID, 2, base.Add(10*time.Minute), 10)
+	st, _ = s.DeriveCurrent(rec.ID, base.Add(10*time.Minute+10*time.Second), time.Time{}, 30)
+	if st.ContactState != ContactLate {
+		t.Fatalf("recovering = %+v, want late", st)
+	}
+	insertCPUReport(t, s, rec.ID, 3, base.Add(10*time.Minute+30*time.Second), 10)
+	st, _ = s.DeriveCurrent(rec.ID, base.Add(10*time.Minute+40*time.Second), time.Time{}, 30)
+	if st.ContactState != ContactOnline {
+		t.Fatalf("recovered = %+v, want online", st)
+	}
+
+	// Retired: revocation is terminal.
+	if err := s.RevokeDevice(rec.ID); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = s.DeriveCurrent(rec.ID, base.Add(11*time.Minute), time.Time{}, 30)
+	if st.ContactState != ContactRetired {
+		t.Fatalf("retired = %+v", st)
+	}
+
+	// Paused: silence covered by a maintenance window.
+	paused := enrollTestDevice(t, s, "code-d-paused", "paused")
+	if err := s.SetDeviceClass(paused.ID, DeviceClassServer); err != nil {
+		t.Fatal(err)
+	}
+	insertCPUReport(t, s, paused.ID, 1, base, 10)
+	if _, err := s.CreateMaintenanceWindow(MaintenanceWindow{
+		DeviceID: paused.ID, StartsAt: base.Add(time.Minute),
+		EndsAt: base.Add(time.Hour), Timezone: "UTC", Reason: "upgrade",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = s.DeriveCurrent(paused.ID, base.Add(30*time.Minute), time.Time{}, 30)
+	if st.ContactState != ContactPausedExpected || st.Cause != CausePlannedOff {
+		t.Fatalf("paused = %+v", st)
+	}
+	insertCPUReport(t, s, paused.ID, 2, base.Add(20*time.Minute), 10)
+	insertCPUReport(t, s, paused.ID, 3, base.Add(20*time.Minute+30*time.Second), 10)
+	st, _ = s.DeriveCurrent(paused.ID, base.Add(21*time.Minute), time.Time{}, 30)
+	if st.ContactState != ContactOnline || !st.MaintenanceActive {
+		t.Fatalf("online during window = %+v", st)
+	}
+
+	// Server boot grace: silence before boot does not count.
+	booted := enrollTestDevice(t, s, "code-d-boot", "booted")
+	if err := s.SetDeviceClass(booted.ID, DeviceClassServer); err != nil {
+		t.Fatal(err)
+	}
+	insertCPUReport(t, s, booted.ID, 1, base, 10)
+	boot := base.Add(time.Hour)
+	st, _ = s.DeriveCurrent(booted.ID, boot.Add(30*time.Second), boot, 30)
+	if st.ContactState != ContactOnline {
+		t.Fatalf("boot grace = %+v, want online", st)
+	}
+}
