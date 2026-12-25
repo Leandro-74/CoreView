@@ -17,8 +17,8 @@ commit as the change.
 | Part | Issue | Depends on | Main files owned | Gate (done when) |
 | --- | --- | --- | --- | --- |
 | Base (protocol, store, server API, collector, agent, binaries) | — | — | `internal/*`, `cmd/*` | Done: `go test ./...` passes; smoke tests on Arch Linux and Linux ARM64 VPS |
-| P0 — ADRs: transport, stack, enrollment, storage | #1 | — | `docs/adr/`, `docs/ARCHITECTURE.md` | ADR files merged; D1–D4 marked decided |
-| P0b — License decision | #5 | — | `LICENSE`, READMEs | License chosen and linked from both READMEs |
+| P0 — ADRs: transport, stack, enrollment, storage (**Done**) | #1 | — | `docs/adr/`, `docs/ARCHITECTURE.md` | ADR files merged; D1–D4 marked decided |
+| P0b — License decision (**Done**) | #5 | — | `LICENSE`, READMEs | License chosen and linked from both READMEs |
 | P1 — Device state, events, and read API contract | #6 | #1 (decisions) | `docs/` (contract), no code | State model, event types, per-class timers, and read endpoints frozen in docs |
 | P2 — Retention tiers, rollups, cleanup, backup | #7 | #1 (storage) | `internal/store` (migrations) | Late-sample rollups correct in tests; backup/restore round-trip tested |
 | P3 — Contact-state derivation and timeline events | #8 | #6, after #7 | `internal/store`, `internal/server` | State/event tests pass for suspend, reboot, network backfill, fleet outage |

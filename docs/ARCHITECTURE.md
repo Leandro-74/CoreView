@@ -1,7 +1,7 @@
 # Architecture
 
-Status: **draft — research phase**. Nothing here is an accepted decision.
-Decisions become binding only through an ADR in `docs/adr/`.
+Status: D1–D4 decided by ADR-0001–ADR-0004 in `docs/adr/`; the rest
+is still draft. Decisions become binding only through an ADR there.
 Implementation is split into parts with dependencies and file-boundary
 rules in `docs/ROADMAP.md`.
 
@@ -61,10 +61,10 @@ agent restart), which turns the unknown into a recorded explanation.
 
 | ID | Decision | Why it matters |
 | --- | --- | --- |
-| D1 | Transport: HTTPS push, MQTT, gRPC, WebSocket, or other | NAT traversal, footprint, complexity, offline behavior |
-| D2 | Languages/stack for server and agent (possibly different) | Single-binary distribution, OS coverage, footprint |
-| D3 | Device enrollment and authentication (pairing code, QR, tokens, mTLS) | Security vs. ease of onboarding, revocation |
-| D4 | Storage: embedded file database vs. external database | Zero-config install vs. scale |
+| D1 | Transport: HTTPS push, MQTT, gRPC, WebSocket, or other (**decided: ADR-0001**) | NAT traversal, footprint, complexity, offline behavior |
+| D2 | Languages/stack for server and agent (possibly different) (**decided: ADR-0002**) | Single-binary distribution, OS coverage, footprint |
+| D3 | Device enrollment and authentication (pairing code, QR, tokens, mTLS) (**decided: ADR-0003**) | Security vs. ease of onboarding, revocation |
+| D4 | Storage: embedded file database vs. external database (**decided: ADR-0004**) | Zero-config install vs. scale |
 | D5 | Platform strategy: Linux + Windows now, Android later; macOS/iOS out of scope (maintainer decision) | Background execution limits, especially on Android |
 | D6 | Dashboard real-time strategy (SSE, WebSocket, polling) | Simplicity and resource use |
 | D7 | Packaging: single binary, Docker, installers, services | "Easy to use" for non-experts |
