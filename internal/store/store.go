@@ -169,6 +169,78 @@ func (s *Store) migrate() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_maintenance_windows_device
 			ON maintenance_windows(device_id, starts_at)`,
+		// #10: alert rules, incident store, notification outbox.
+		// Incidents keep the dedup fingerprint; active_fingerprint
+		// is cleared on resolve so a later firing gets a new row.
+		`CREATE TABLE IF NOT EXISTS alert_rules (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL UNIQUE,
+			device_id TEXT REFERENCES devices(id),
+			type TEXT NOT NULL,
+			metric TEXT NOT NULL DEFAULT '',
+			operator TEXT NOT NULL DEFAULT '',
+			threshold REAL NOT NULL DEFAULT 0,
+			severity TEXT NOT NULL,
+			for_seconds INTEGER NOT NULL DEFAULT 0,
+			hysteresis REAL NOT NULL DEFAULT 0,
+			keep_firing_for_seconds INTEGER NOT NULL DEFAULT 0,
+			repeat_interval_seconds INTEGER NOT NULL DEFAULT 14400,
+			enabled INTEGER NOT NULL DEFAULT 1,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS incidents (
+			id TEXT PRIMARY KEY,
+			fingerprint TEXT NOT NULL,
+			active_fingerprint TEXT,
+			rule_id TEXT REFERENCES alert_rules(id) ON DELETE SET NULL,
+			rule_name TEXT NOT NULL,
+			device_id TEXT NOT NULL REFERENCES devices(id),
+			dimension TEXT NOT NULL,
+			metric TEXT NOT NULL DEFAULT '',
+			severity TEXT NOT NULL,
+			state TEXT NOT NULL,
+			first_seen_at TEXT NOT NULL,
+			pending_since TEXT,
+			firing_since TEXT,
+			clear_since TEXT,
+			resolved_at TEXT,
+			last_seen_at TEXT NOT NULL,
+			value REAL,
+			acked_at TEXT,
+			snooze_until TEXT,
+			snooze_reason TEXT NOT NULL DEFAULT '',
+			silence_until TEXT,
+			silence_reason TEXT NOT NULL DEFAULT '',
+			last_notified_at TEXT,
+			notify_count INTEGER NOT NULL DEFAULT 0,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_incidents_active_fingerprint
+			ON incidents(active_fingerprint) WHERE active_fingerprint IS NOT NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_incidents_device_state
+			ON incidents(device_id, state)`,
+		`CREATE INDEX IF NOT EXISTS idx_incidents_last_seen
+			ON incidents(state, last_seen_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS notification_outbox (
+			id TEXT PRIMARY KEY,
+			incident_id TEXT REFERENCES incidents(id),
+			device_id TEXT REFERENCES devices(id),
+			kind TEXT NOT NULL,
+			fingerprint TEXT NOT NULL,
+			severity TEXT NOT NULL,
+			title TEXT NOT NULL,
+			body TEXT NOT NULL,
+			status TEXT NOT NULL DEFAULT 'pending',
+			attempts INTEGER NOT NULL DEFAULT 0,
+			next_attempt_at TEXT,
+			last_error TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL,
+			sent_at TEXT
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_outbox_pending
+			ON notification_outbox(status, next_attempt_at, created_at)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.Exec(q); err != nil {
@@ -186,6 +258,20 @@ func (s *Store) migrate() error {
 	_, err := s.db.Exec(
 		`INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)`,
 		settingInterval, fmt.Sprint(protocol.DefaultIntervalSecond))
+	if err != nil {
+		return err
+	}
+	// Seed the heartbeat-loss rule once (#10): per-profile grace
+	// comes from CONTRACT.md alert_after gates in DerivedState.
+	seedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err = s.db.Exec(`
+		INSERT OR IGNORE INTO alert_rules(
+			id, name, device_id, type, metric, operator, threshold, severity,
+			for_seconds, hysteresis, keep_firing_for_seconds,
+			repeat_interval_seconds, enabled, created_at, updated_at)
+		VALUES('heartbeat-loss-default', 'device-unresponsive', NULL,
+			'heartbeat_loss', '', '', 0, 'critical', 0, 0, 0, 14400, 1, ?, ?)`,
+		seedAt, seedAt)
 	return err
 }
 
