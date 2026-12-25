@@ -76,6 +76,8 @@ agent restart), which turns the unknown into a recorded explanation.
   responses carry the current interval and the agent adapts.
 - The base implementation is **API only — no graphical interface**.
   The dashboard GUI is separate later work.
+- Device state, timeline events, per-class timers, and the read API
+  shapes are frozen in `docs/CONTRACT.md` (#6); implementation in #8+.
 
 ## Non-goals (for now)
 
