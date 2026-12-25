@@ -27,7 +27,7 @@ commit as the change.
 | P6 — Alert rules engine and incident store (**Done**) | #10 | #8 | `internal/store` (migrations), `internal/server`, new alert code | Anti-flap/dedup/silence tests pass; emits `NotificationEvent` to outbox |
 | P7 — Notification channels (Telegram, SMTP, webhook) (**Done**) | #11 | #10 (event/outbox interface) | New `internal/notify` package | Fake-transport tests: chunking, retry, HMAC, SSRF rejection, restart recovery |
 | P8 — Scheduled reports and external dead-man switch (**Done**) | #12 | #10, #7 | `internal/server`/`internal/report` (new), settings | Fake-clock tests; digests exclude maintenance noise |
-| P9 — Dashboard authentication (accounts/sessions) | #13 | #1 (auth decision) | `internal/store` (after #10), new auth files in `internal/server` | Login throttling/session tests pass; agent credentials unaffected |
+| P9 — Dashboard authentication (accounts/sessions) (**Done**) | #13 | #1 (auth decision) | `internal/store` (after #10), new auth files in `internal/server` | Login throttling/session tests pass; agent credentials unaffected |
 | P10 — Web dashboard GUI | #4 | #6, #8, #13; #10 for inbox | GUI only (separate workstream, API consumer) | See GUI sub-parts G1–G4 below |
 | P11 — Release packaging and signed releases | #14 | #1 | `packaging/`, release docs/scripts | Outsider installs from artifacts using only the README; checksums verify |
 | P12 — Android agent (Kotlin, WorkManager-first) | #15 | #6, protocol v1 | New `android/` (later) | Measured multi-day gaps on ≥2 OEMs; QR enrollment works |
@@ -104,9 +104,9 @@ agent, consuming only the documented API — never server internals.
 
 ## Open maintainer decisions (defaults assumed until decided)
 
-- **Dashboard auth model** (blocks #13): assumption — the bearer admin
-  token stays for API/scripts; browser login gets accounts/sessions in
-  P9. Decided in the #1 ADRs.
+- **Dashboard auth model**: **decided in #13** — the bearer admin token
+  stays for API/scripts; browser login uses accounts/sessions
+  (Argon2id, server-side sessions).
 - **Agent-side service probes** (HTTP/TCP/ping from the agent, blocks
   part of #10): decided in the #6 contract.
 - **PDF reports**: assumed later phase; P8 ships text/HTML first.
