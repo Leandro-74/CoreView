@@ -26,7 +26,7 @@ commit as the change.
 | P5 — Windows agent runtime verification | #2 | Notebook SSH access (external) | Test-only; fixes in `internal/agent`/`internal/collector` if found | Windows agent enrolls and reports; result recorded in `docs/STATUS.md` |
 | P6 — Alert rules engine and incident store (**Done**) | #10 | #8 | `internal/store` (migrations), `internal/server`, new alert code | Anti-flap/dedup/silence tests pass; emits `NotificationEvent` to outbox |
 | P7 — Notification channels (Telegram, SMTP, webhook) (**Done**) | #11 | #10 (event/outbox interface) | New `internal/notify` package | Fake-transport tests: chunking, retry, HMAC, SSRF rejection, restart recovery |
-| P8 — Scheduled reports and external dead-man switch | #12 | #10, #7 | `internal/server`/`internal/report` (new), settings | Fake-clock tests; digests exclude maintenance noise |
+| P8 — Scheduled reports and external dead-man switch (**Done**) | #12 | #10, #7 | `internal/server`/`internal/report` (new), settings | Fake-clock tests; digests exclude maintenance noise |
 | P9 — Dashboard authentication (accounts/sessions) | #13 | #1 (auth decision) | `internal/store` (after #10), new auth files in `internal/server` | Login throttling/session tests pass; agent credentials unaffected |
 | P10 — Web dashboard GUI | #4 | #6, #8, #13; #10 for inbox | GUI only (separate workstream, API consumer) | See GUI sub-parts G1–G4 below |
 | P11 — Release packaging and signed releases | #14 | #1 | `packaging/`, release docs/scripts | Outsider installs from artifacts using only the README; checksums verify |
