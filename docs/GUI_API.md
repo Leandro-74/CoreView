@@ -1,0 +1,110 @@
+# Web Dashboard GUI API Bridge
+
+Reference of the HTTP API endpoints consumed by the embedded web
+dashboard (`internal/webui/`, issue #4). The GUI is a pure API consumer
+and must never depend on server internals.
+
+## Authentication & Sessions (#13)
+
+- `GET /api/v1/auth/status` — returns `{"setup_required": bool}` (true
+  when zero dashboard user accounts exist).
+- `POST /api/v1/auth/setup` — creates the initial account when none
+  exists and sets the `HttpOnly; SameSite=Lax` `coreview_session` cookie.
+  Body: `{"username": "...", "password": "..."}`.
+  Validation: username `^[a-z0-9_.-]{3,64}$` (lowercased/trimmed),
+  password `15..256` runes. Returns `201 {"username": "..."}` or `409` if
+  already configured.
+- `POST /api/v1/auth/login` — authenticates an existing account and sets
+  `coreview_session`. Body: `{"username": "...", "password": "..."}`.
+  Returns `200 {"username": "...", "via": "session"}` or generic `401`
+  / `429` when throttled.
+- `POST /api/v1/auth/logout` — deletes the server-side session and
+  clears the cookie. Returns `200 {"ok": true}`.
+- `GET /api/v1/auth/me` — returns `200 {"username": "...", "via":
+  "session" | "bearer"}` or `401`.
+- `POST /api/v1/auth/password` — rotates the password for a
+  session-authenticated user and rotates sessions. Body:
+  `{"current_password": "...", "new_password": "..."}`.
+
+### CSRF & Rate-Limit Rules
+
+- All session-authenticated non-`GET`/`HEAD` requests to `/api/v1/*`
+  MUST include `X-CoreView-Request: 1` (the server returns `403`
+  without it).
+- Admin endpoints share an IP rate limit of **120 requests/minute**
+  (`adminRatePerMinute`). The dashboard must poll conservatively (e.g.
+  5 s default, visibility-paused, fetching only active-view endpoints)
+  and back off on `429`.
+
+## Devices, Metrics & Timeline (`docs/CONTRACT.md`, #6, #8)
+
+- `GET /api/v1/devices?state=&limit=&offset=` — returns
+  `DeviceStateView[]` ordered by `created_at ASC, id ASC`.
+  Contact states: `unknown_never_seen`, `online`, `late`,
+  `unresponsive`, `paused_expected`, `gracefully_off`, `retired`.
+- `GET /api/v1/devices/{id}` — returns `DeviceStateView` with optional
+  `latest_report`.
+- `GET /api/v1/devices/{id}/reports?since=&until=&order=&limit=&offset=`
+  — returns raw report objects (`order=asc|desc`, `limit` up to 5000).
+  Pointer metrics (`cpu_percent`, `memory_percent`, `disk_percent`,
+  `disk_total_bytes`, `disk_used_bytes`, `network_rx_bytes`,
+  `network_tx_bytes`, `battery_percent`, `load_avg_1`) are omitted when
+  absent; UI must display `"Not reported"` rather than `0`.
+  `network_rx_bytes` and `network_tx_bytes` are cumulative counters;
+  throughput rates are derived across consecutive samples with matching
+  `boot_id` and non-decreasing counter values.
+- `GET /api/v1/devices/{id}/timeline?since=&until=&limit=&offset=` —
+  returns merged derived and stored timeline events (`at ASC`).
+
+### Honest State Presentation
+
+Per `docs/CONTRACT.md`, contact state, cause classification, and
+evidence are three separate axes:
+
+- Live `unresponsive` with `cause: "unknown"` MUST render honestly as
+  `"Unresponsive since HH:MM — cause unknown"` (never guess a cause).
+- Retrospective causes (`reboot`, `suspend`, `agent_restarted_same_boot`,
+  `server_correlated_outage`, `planned_off`, etc.) display together with
+  their `cause_confidence` (`suspected`, `probable`, `confirmed`).
+
+## Device Management & Server Settings
+
+- `POST /api/v1/admin/enrollments` — creates a single-use pairing code.
+  Returns `201 {"code": "...", "expires_at": "..."}`.
+  CLI enrollment uses `COREVIEW_ENROLL_CODE='<code>'` so the secret
+  stays out of shell history/process arguments.
+- `POST /api/v1/admin/devices/{id}/revoke` — immediately revokes a
+  device (`retired` state). Returns `200 {"revoked": true}`.
+- `GET /api/v1/admin/settings` — returns
+  `{"report_interval_seconds": <1..3600>}`.
+- `PUT /api/v1/admin/settings` — updates `report_interval_seconds`
+  (`1..3600`). Agents adapt on their next ingest acknowledgement.
+- `GET /api/v1/admin/report-settings` — returns
+  `{"enabled": bool, "timezone": "<IANA>", "daily_hour": 0..23,
+  "weekly_weekday": 1..7, "weekly_hour": 0..23}`.
+- `PUT /api/v1/admin/report-settings` — validates and saves the report
+  schedule.
+
+## Alert Rules, Incidents & Notifications (#10, #11)
+
+- `GET /api/v1/alert-rules` — lists all alert rules.
+- `POST /api/v1/alert-rules` — creates a rule (`type`:
+  `metric_threshold` | `heartbeat_loss`; `severity`: `info` | `warning`
+  | `critical`; `metric`: `cpu_percent` | `memory_percent` |
+  `disk_percent` | `disk_used_bytes` | `battery_percent` | `load_avg_1`;
+  `operator`: `gt` | `gte` | `lt` | `lte`).
+- `PUT /api/v1/alert-rules/{id}` — updates a rule.
+- `DELETE /api/v1/alert-rules/{id}` — deletes a rule (`204`).
+- `GET /api/v1/incidents?state=&device_id=&limit=&offset=` — lists
+  incidents ordered by unacked firing, severity, recency.
+- `POST /api/v1/incidents/{id}/ack` — acknowledges an incident.
+- `POST /api/v1/incidents/{id}/snooze` — body
+  `{"until": "<RFC3339Nano>", "reason": "..."}` (`until` must be future).
+- `POST /api/v1/incidents/{id}/silence` — body
+  `{"until": "<RFC3339Nano>", "reason": "..."}` (`until` must be future
+  and `reason` is required).
+- `GET /api/v1/notify/channels` — returns configured channel types and
+  delivery health (`type`, `last_success_at`, `last_error`). Secrets are
+  never returned.
+- `POST /api/v1/notify/channels/{type}/test` — sends a test notification
+  via that channel.

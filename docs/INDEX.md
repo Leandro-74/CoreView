@@ -4,6 +4,7 @@
 - `adr/` — accepted architecture decision records (one file per ADR).
 - `ROADMAP.md` — work breakdown: parts, dependencies, file ownership, and conflict-avoidance rules.
 - `CONTRACT.md` — frozen device-state model, timeline events, per-class timers, and read API shapes (#6).
+- `GUI_API.md` — HTTP API bridge reference consumed by the embedded web dashboard (#4).
 - `RESEARCH.md` — research questions, hypotheses, and where external research reports will be synthesized.
 - `STATUS.md` — current state, per-system verification, work in progress, next steps, and blockers.
 - `../CHANGELOG.md` — release notes following Keep a Changelog.
