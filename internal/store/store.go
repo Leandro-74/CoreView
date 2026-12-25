@@ -120,15 +120,62 @@ func (s *Store) migrate() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_reports_device_ingested
 			ON reports(device_id, ingested_at DESC)`,
+		// #7 retention tiers: long-format rollups. bucket_start is
+		// unix seconds (UTC); sum_value is NULL for counter metrics,
+		// whose average is meaningless (min/max/count still kept).
+		`CREATE TABLE IF NOT EXISTS metric_rollups (
+			device_id TEXT NOT NULL REFERENCES devices(id),
+			bucket_start INTEGER NOT NULL,
+			bucket_seconds INTEGER NOT NULL,
+			metric TEXT NOT NULL,
+			sample_count INTEGER NOT NULL,
+			min_value REAL NOT NULL,
+			max_value REAL NOT NULL,
+			sum_value REAL,
+			PRIMARY KEY(device_id, bucket_start, bucket_seconds, metric)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_metric_rollups_device_bucket
+			ON metric_rollups(device_id, bucket_start DESC, bucket_seconds)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.Exec(q); err != nil {
 			return err
 		}
 	}
+	if err := s.addLastSeenColumn(); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(
 		`INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)`,
 		settingInterval, fmt.Sprint(protocol.DefaultIntervalSecond))
+	return err
+}
+
+// addLastSeenColumn adds devices.last_seen_at on pre-#7 databases.
+// Retention preserves the newest ingested_at here before purging raw
+// reports, so last-seen survives full raw expiry (CONTRACT.md).
+func (s *Store) addLastSeenColumn() error {
+	rows, err := s.db.Query(`PRAGMA table_info(devices)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == "last_seen_at" {
+			return rows.Err()
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`ALTER TABLE devices ADD COLUMN last_seen_at TEXT`)
 	return err
 }
 
@@ -218,7 +265,9 @@ func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
 const deviceSelect = `
 	SELECT d.id, d.name, d.public_key_b64, d.fingerprint, d.created_at,
 	       d.revoked_at,
-	       (SELECT MAX(r.ingested_at) FROM reports r WHERE r.device_id = d.id)
+	       NULLIF(MAX(COALESCE(
+	           (SELECT MAX(r.ingested_at) FROM reports r WHERE r.device_id = d.id), ''),
+	           COALESCE(d.last_seen_at, '')), '')
 	FROM devices d `
 
 func (s *Store) GetDevice(id string) (Device, error) {
