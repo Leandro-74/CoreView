@@ -1,0 +1,356 @@
+import { api } from "../api.js";
+import { esc } from "../format.js";
+import { t } from "../i18n.js";
+import { icon } from "../icons.js";
+import { showToast } from "./toast.js";
+
+function dialogEl() {
+  return document.getElementById("app-dialog");
+}
+
+export function closeDialog() {
+  const dlg = dialogEl();
+  if (dlg && dlg.open) dlg.close();
+}
+
+function showDialogHtml(html, onMount) {
+  const dlg = dialogEl();
+  if (!dlg) return;
+  dlg.innerHTML = html;
+  dlg.querySelectorAll("[data-dlg-close]").forEach((btn) => {
+    btn.addEventListener("click", closeDialog);
+  });
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) closeDialog();
+  }, { once: true });
+  if (!dlg.open) dlg.showModal();
+  if (onMount) onMount(dlg);
+}
+
+function toLocalInputValue(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function openConfirmDialog({ title, body, confirmLabel, danger = true, onConfirm }) {
+  showDialogHtml(`
+    <div class="dialog-head">
+      <h2 class="dialog-title">${esc(title)}</h2>
+      <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
+    </div>
+    <div class="dialog-body">
+      <p style="font-size:13.5px;color:var(--text-secondary)">${esc(body)}</p>
+      <div class="field-error" id="confirm-err"></div>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" class="btn btn-secondary" data-dlg-close>${esc(t("common.cancel"))}</button>
+      <button type="button" class="btn ${danger ? "btn-danger-solid" : "btn-primary"}" id="confirm-ok-btn">${esc(confirmLabel)}</button>
+    </div>
+  `, (dlg) => {
+    const btn = dlg.querySelector("#confirm-ok-btn");
+    const errEl = dlg.querySelector("#confirm-err");
+    btn?.addEventListener("click", async () => {
+      btn.disabled = true;
+      errEl.textContent = "";
+      try {
+        await onConfirm();
+        closeDialog();
+      } catch (err) {
+        errEl.textContent = err.message || t("common.unknown_error");
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+export function openIncidentWindowDialog({ mode, incident, onDone }) {
+  const isSilence = mode === "silence";
+  const presets = isSilence
+    ? [
+        { label: "1h", mins: 60 },
+        { label: "4h", mins: 240 },
+        { label: "24h", mins: 1440 },
+        { label: "7d", mins: 10080 }
+      ]
+    : [
+        { label: "30m", mins: 30 },
+        { label: "1h", mins: 60 },
+        { label: "4h", mins: 240 },
+        { label: "24h", mins: 1440 }
+      ];
+
+  let activeMins = presets[1].mins;
+  const defaultUntil = new Date(Date.now() + activeMins * 60000);
+
+  showDialogHtml(`
+    <div class="dialog-head">
+      <h2 class="dialog-title">${esc(isSilence ? t("incidents.silence_title") : t("incidents.snooze_title"))}</h2>
+      <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
+    </div>
+    <form id="inc-win-form">
+      <div class="dialog-body">
+        <div style="font-size:13px;color:var(--text-secondary)">${esc(incident.rule_name)}</div>
+
+        <div class="field">
+          <span class="field-label">${esc(t("incidents.duration"))}</span>
+          <div class="segmented" style="align-self:flex-start">
+            ${presets.map((p) => `
+              <button type="button" class="segmented-btn ${p.mins === activeMins ? "is-active" : ""}" data-mins="${p.mins}">${p.label}</button>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="inc-until">${esc(t("incidents.custom_until"))}</label>
+          <input class="input tabular" id="inc-until" type="datetime-local" value="${esc(toLocalInputValue(defaultUntil))}" required>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="inc-reason">${esc(t("incidents.reason"))}</label>
+          <input class="input" id="inc-reason" type="text" placeholder="${esc(isSilence ? "" : t("incidents.reason_optional"))}" ${isSilence ? "required" : ""}>
+          ${isSilence ? `<span class="field-hint">${esc(t("incidents.reason_required"))}</span>` : ""}
+        </div>
+
+        <div class="field-error" id="inc-win-err" role="alert"></div>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-secondary" data-dlg-close>${esc(t("common.cancel"))}</button>
+        <button type="submit" class="btn btn-primary" id="inc-win-submit">${esc(isSilence ? t("incidents.confirm_silence") : t("incidents.confirm_snooze"))}</button>
+      </div>
+    </form>
+  `, (dlg) => {
+    const untilInput = dlg.querySelector("#inc-until");
+    const reasonInput = dlg.querySelector("#inc-reason");
+    const errEl = dlg.querySelector("#inc-win-err");
+    const submitBtn = dlg.querySelector("#inc-win-submit");
+
+    dlg.querySelectorAll("[data-mins]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        dlg.querySelectorAll("[data-mins]").forEach((b) => b.classList.remove("is-active"));
+        btn.classList.add("is-active");
+        const mins = Number(btn.dataset.mins);
+        untilInput.value = toLocalInputValue(new Date(Date.now() + mins * 60000));
+      });
+    });
+
+    dlg.querySelector("#inc-win-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errEl.textContent = "";
+      const dt = new Date(untilInput.value);
+      if (Number.isNaN(dt.getTime()) || dt.getTime() <= Date.now()) {
+        errEl.textContent = "Target time must be in the future.";
+        return;
+      }
+      const reason = reasonInput.value.trim();
+      if (isSilence && !reason) {
+        errEl.textContent = t("incidents.reason_required");
+        return;
+      }
+      submitBtn.disabled = true;
+      try {
+        if (isSilence) {
+          await api.silenceIncident(incident.id, dt.toISOString(), reason);
+        } else {
+          await api.snoozeIncident(incident.id, dt.toISOString(), reason);
+        }
+        closeDialog();
+        onDone?.();
+      } catch (err) {
+        errEl.textContent = err.message || t("common.unknown_error");
+        submitBtn.disabled = false;
+      }
+    });
+  });
+}
+
+const METRICS = [
+  { value: "cpu_percent", label: "CPU %" },
+  { value: "memory_percent", label: "Memory %" },
+  { value: "disk_percent", label: "Disk %" },
+  { value: "disk_used_bytes", label: "Disk used (bytes)" },
+  { value: "battery_percent", label: "Battery %" },
+  { value: "load_avg_1", label: "Load avg (1m)" }
+];
+
+const OPERATORS = [
+  { value: "gt", label: ">" },
+  { value: "gte", label: ">=" },
+  { value: "lt", label: "<" },
+  { value: "lte", label: "<=" }
+];
+
+export function openRuleDialog({ rule, devices, onDone }) {
+  const isEdit = Boolean(rule);
+  const initial = rule || {
+    name: "",
+    type: "metric_threshold",
+    device_id: "",
+    metric: "cpu_percent",
+    operator: "gt",
+    threshold: 85,
+    severity: "warning",
+    for_seconds: 60,
+    hysteresis: 0,
+    keep_firing_for_seconds: 0,
+    repeat_interval_seconds: 14400,
+    enabled: true
+  };
+
+  showDialogHtml(`
+    <div class="dialog-head">
+      <h2 class="dialog-title">${esc(isEdit ? t("rules.edit") : t("rules.new"))}</h2>
+      <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
+    </div>
+    <form id="rule-form">
+      <div class="dialog-body">
+        <div class="field">
+          <label class="field-label" for="rule-name">${esc(t("rules.field.name"))}</label>
+          <input class="input" id="rule-name" type="text" value="${esc(initial.name)}" required>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label class="field-label" for="rule-type">${esc(t("rules.field.type"))}</label>
+            <select class="select" id="rule-type">
+              <option value="metric_threshold" ${initial.type === "metric_threshold" ? "selected" : ""}>${esc(t("rules.type.metric_threshold"))}</option>
+              <option value="heartbeat_loss" ${initial.type === "heartbeat_loss" ? "selected" : ""}>${esc(t("rules.type.heartbeat_loss"))}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="rule-severity">${esc(t("rules.field.severity"))}</label>
+            <select class="select" id="rule-severity">
+              <option value="info" ${initial.severity === "info" ? "selected" : ""}>info</option>
+              <option value="warning" ${initial.severity === "warning" ? "selected" : ""}>warning</option>
+              <option value="critical" ${initial.severity === "critical" ? "selected" : ""}>critical</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="rule-device">${esc(t("rules.field.device"))}</label>
+          <select class="select" id="rule-device">
+            <option value="" ${!initial.device_id ? "selected" : ""}>${esc(t("rules.all_devices"))}</option>
+            ${(devices || []).map((d) => `
+              <option value="${esc(d.id)}" ${initial.device_id === d.id ? "selected" : ""}>${esc(d.name)}</option>
+            `).join("")}
+          </select>
+        </div>
+
+        <div id="rule-metric-fields" style="display:${initial.type === "heartbeat_loss" ? "none" : "flex"};flex-direction:column;gap:12px">
+          <div class="form-grid-2">
+            <div class="field">
+              <label class="field-label" for="rule-metric">${esc(t("rules.field.metric"))}</label>
+              <select class="select" id="rule-metric">
+                ${METRICS.map((m) => `<option value="${m.value}" ${(initial.metric || "cpu_percent") === m.value ? "selected" : ""}>${esc(m.label)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="rule-op">${esc(t("rules.field.operator"))}</label>
+              <select class="select" id="rule-op">
+                ${OPERATORS.map((o) => `<option value="${o.value}" ${(initial.operator || "gt") === o.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="field">
+              <label class="field-label" for="rule-threshold">${esc(t("rules.field.threshold"))}</label>
+              <input class="input tabular" id="rule-threshold" type="number" step="any" value="${esc(initial.threshold)}">
+            </div>
+            <div class="field">
+              <label class="field-label" for="rule-hysteresis">${esc(t("rules.field.hysteresis"))}</label>
+              <input class="input tabular" id="rule-hysteresis" type="number" min="0" step="any" value="${esc(initial.hysteresis)}">
+            </div>
+          </div>
+        </div>
+
+        <div id="rule-heartbeat-note" class="field-hint" style="display:${initial.type === "heartbeat_loss" ? "block" : "none"}">
+          ${esc(t("rules.heartbeat_note"))}
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label class="field-label" for="rule-for">${esc(t("rules.field.for_seconds"))}</label>
+            <input class="input tabular" id="rule-for" type="number" min="0" step="1" value="${esc(initial.for_seconds)}">
+          </div>
+          <div class="field">
+            <label class="field-label" for="rule-repeat">${esc(t("rules.field.repeat"))}</label>
+            <input class="input tabular" id="rule-repeat" type="number" min="1" step="1" value="${esc(initial.repeat_interval_seconds || 14400)}">
+          </div>
+        </div>
+
+        <div class="adw-row" style="padding:10px 12px;border:1px solid var(--border-subtle);border-radius:var(--radius-sm)">
+          <span style="font-size:13px;font-weight:500">${esc(t("rules.field.enabled"))}</span>
+          <button type="button" class="switch" id="rule-enabled-sw" role="switch" aria-checked="${initial.enabled ? "true" : "false"}"></button>
+        </div>
+
+        <div class="field-error" id="rule-err" role="alert"></div>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-secondary" data-dlg-close>${esc(t("common.cancel"))}</button>
+        <button type="submit" class="btn btn-primary" id="rule-save-btn">${esc(t("common.save"))}</button>
+      </div>
+    </form>
+  `, (dlg) => {
+    const typeSel = dlg.querySelector("#rule-type");
+    const metricWrap = dlg.querySelector("#rule-metric-fields");
+    const hbNote = dlg.querySelector("#rule-heartbeat-note");
+    const enabledSw = dlg.querySelector("#rule-enabled-sw");
+    const errEl = dlg.querySelector("#rule-err");
+    const saveBtn = dlg.querySelector("#rule-save-btn");
+
+    typeSel?.addEventListener("change", () => {
+      const hb = typeSel.value === "heartbeat_loss";
+      metricWrap.style.display = hb ? "none" : "flex";
+      hbNote.style.display = hb ? "block" : "none";
+    });
+
+    enabledSw?.addEventListener("click", () => {
+      const next = enabledSw.getAttribute("aria-checked") !== "true";
+      enabledSw.setAttribute("aria-checked", String(next));
+    });
+
+    dlg.querySelector("#rule-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errEl.textContent = "";
+      const type = typeSel.value;
+      const payload = {
+        name: dlg.querySelector("#rule-name").value.trim(),
+        device_id: dlg.querySelector("#rule-device").value,
+        type,
+        metric: type === "metric_threshold" ? dlg.querySelector("#rule-metric").value : "",
+        operator: type === "metric_threshold" ? dlg.querySelector("#rule-op").value : "",
+        threshold: type === "metric_threshold" ? Number(dlg.querySelector("#rule-threshold").value) : 0,
+        severity: dlg.querySelector("#rule-severity").value,
+        for_seconds: Number(dlg.querySelector("#rule-for").value) || 0,
+        hysteresis: type === "metric_threshold" ? (Number(dlg.querySelector("#rule-hysteresis").value) || 0) : 0,
+        keep_firing_for_seconds: initial.keep_firing_for_seconds || 0,
+        repeat_interval_seconds: Math.max(1, Number(dlg.querySelector("#rule-repeat").value) || 14400),
+        enabled: enabledSw.getAttribute("aria-checked") === "true"
+      };
+      if (!payload.name) {
+        errEl.textContent = "Rule name is required.";
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        if (isEdit) {
+          await api.updateRule(rule.id, payload);
+        } else {
+          await api.createRule(payload);
+        }
+        showToast(t("rules.saved"), "success");
+        closeDialog();
+        onDone?.();
+      } catch (err) {
+        errEl.textContent = err.message || t("common.unknown_error");
+        saveBtn.disabled = false;
+      }
+    });
+  });
+}
+
+// Placeholder hook replaced when qr.js is wired in Step 7.
+export async function openEnrollDialog() {
+  showToast(t("common.loading"));
+}
