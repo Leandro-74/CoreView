@@ -1,0 +1,267 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"coreview/internal/protocol"
+	"coreview/internal/store"
+)
+
+func authDo(t *testing.T, ts *httptest.Server, method, path string, body []byte, cookies []*http.Cookie, headers map[string]string) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(method, ts.URL+path, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func readClose(t *testing.T, resp *http.Response) string {
+	t.Helper()
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return string(b)
+}
+
+func sessionCookie(t *testing.T, resp *http.Response) *http.Cookie {
+	t.Helper()
+	for _, c := range resp.Cookies() {
+		if c.Name == sessionCookieName {
+			return c
+		}
+	}
+	t.Fatal("session cookie missing")
+	return nil
+}
+
+func TestAuthSetupLoginMeLogout(t *testing.T) {
+	now := time.Now().UTC()
+	_, ts, st := setupWithClock(t, func() time.Time { return now })
+
+	resp := authDo(t, ts, http.MethodGet, "/api/v1/auth/me", nil, nil, nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("me without creds = %d, want 401", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"Operator","password":"short"}`), nil, nil)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("weak password setup = %d, want 400", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"Operator","password":"password-long-enough-1"}`), nil, nil)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup = %d, want 201", resp.StatusCode)
+	}
+	cookie := sessionCookie(t, resp)
+	if !cookie.HttpOnly {
+		t.Fatal("session cookie not HttpOnly")
+	}
+	resp.Body.Close()
+
+	user, err := st.GetUserByUsername("operator")
+	if err != nil || !strings.HasPrefix(user.PasswordHash, "$argon2id$") ||
+		strings.Contains(user.PasswordHash, "password-long") {
+		t.Fatalf("stored hash = %+v, %v", user, err)
+	}
+
+	resp = authDo(t, ts, http.MethodGet, "/api/v1/auth/me", nil, []*http.Cookie{cookie}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("me with cookie = %d", resp.StatusCode)
+	}
+	var me map[string]any
+	_ = json.Unmarshal([]byte(readClose(t, resp)), &me)
+	if me["username"] != "operator" || me["via"] != "session" {
+		t.Fatalf("me = %v", me)
+	}
+
+	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"other","password":"password-long-enough-2"}`), nil, nil)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("second setup = %d, want 409", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/logout", nil, []*http.Cookie{cookie}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("logout = %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+	resp = authDo(t, ts, http.MethodGet, "/api/v1/auth/me", nil, []*http.Cookie{cookie}, nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("me after logout = %d, want 401", resp.StatusCode)
+	}
+	resp.Body.Close()
+}
+
+func TestAuthLoginGenericErrorsAndThrottling(t *testing.T) {
+	now := time.Now().UTC()
+	_, ts, _ := setupWithClock(t, func() time.Time { return now })
+	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"victim","password":"password-long-enough-1"}`), nil, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup = %d", resp.StatusCode)
+	}
+	login := func(username, password string) *http.Response {
+		body, _ := json.Marshal(map[string]string{"username": username, "password": password})
+		return authDo(t, ts, http.MethodPost, "/api/v1/auth/login", body, nil, nil)
+	}
+	wrong := login("victim", "wrong-password-value")
+	wrongBody := readClose(t, wrong)
+	if wrong.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong password = %d, want 401", wrong.StatusCode)
+	}
+	unknown := login("ghost", "wrong-password-value")
+	unknownBody := readClose(t, unknown)
+	if unknown.StatusCode != http.StatusUnauthorized || unknownBody != wrongBody {
+		t.Fatalf("unknown user differs: status=%d body=%q vs wrong=%q", unknown.StatusCode, unknownBody, wrongBody)
+	}
+	// Four more failures reach the per-user limit (5/min incl. above),
+	// then even the correct password is throttled inside the window.
+	for i := 0; i < 4; i++ {
+		r := login("victim", "wrong-password-value")
+		r.Body.Close()
+	}
+	r := login("victim", "password-long-enough-1")
+	body := readClose(t, r)
+	if r.StatusCode != http.StatusTooManyRequests || !strings.Contains(body, "rate limited") {
+		t.Fatalf("throttled login status=%d body=%q, want 429", r.StatusCode, body)
+	}
+}
+
+func TestAuthSessionExpiryIdleAndAbsolute(t *testing.T) {
+	now := time.Now().UTC()
+	_, ts, _ := setupWithClock(t, func() time.Time { return now })
+	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"operator","password":"password-long-enough-1"}`), nil, nil)
+	cookie := sessionCookie(t, resp)
+	resp.Body.Close()
+
+	me401 := func() bool {
+		r := authDo(t, ts, http.MethodGet, "/api/v1/auth/me", nil, []*http.Cookie{cookie}, nil)
+		r.Body.Close()
+		return r.StatusCode == http.StatusUnauthorized
+	}
+	// Idle expiry: 25 h without a request exceeds the 24 h idle TTL.
+	now = now.Add(25 * time.Hour)
+	if !me401() {
+		t.Fatal("session survived idle expiry")
+	}
+	// Fresh login, then keep it alive past idle with 12 h touches
+	// until the 7-day absolute expiry cuts it.
+	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/login",
+		[]byte(`{"username":"operator","password":"password-long-enough-1"}`), nil, nil)
+	cookie = sessionCookie(t, resp)
+	resp.Body.Close()
+	for i := 0; i < 13; i++ {
+		now = now.Add(12 * time.Hour)
+		if me401() {
+			t.Fatalf("session died early at touch %d (absolute 7d not reached)", i)
+		}
+	}
+	now = now.Add(12 * time.Hour)
+	if !me401() {
+		t.Fatal("session survived absolute expiry")
+	}
+}
+
+func TestAuthPasswordRotationAndCSRF(t *testing.T) {
+	now := time.Now().UTC()
+	_, ts, st := setupWithClock(t, func() time.Time { return now })
+	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"operator","password":"password-long-enough-1"}`), nil, nil)
+	cookieA := sessionCookie(t, resp)
+	resp.Body.Close()
+
+	devID, _, _ := enrollAgent(t, ts, createCode(t, ts), "srv")
+	inc, err := st.CreateIncident(store.Incident{
+		Fingerprint: "r|" + devID, RuleName: "r", DeviceID: devID, Dimension: "contact",
+		Severity: store.SeverityCritical, State: store.IncidentFiring, FirstSeenAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Cookie-authenticated mutation without the CSRF header: 403.
+	resp = authDo(t, ts, http.MethodPost, "/api/v1/incidents/"+inc.ID+"/ack", nil,
+		[]*http.Cookie{cookieA}, nil)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("ack without CSRF header = %d, want 403", resp.StatusCode)
+	}
+	resp.Body.Close()
+	resp = authDo(t, ts, http.MethodPost, "/api/v1/incidents/"+inc.ID+"/ack", nil,
+		[]*http.Cookie{cookieA}, map[string]string{"X-CoreView-Request": "1"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("ack with CSRF header = %d, want 200", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	change := func(current, next string) *http.Response {
+		body, _ := json.Marshal(map[string]string{
+			"current_password": current, "new_password": next})
+		return authDo(t, ts, http.MethodPost, "/api/v1/auth/password", body,
+			[]*http.Cookie{cookieA}, nil)
+	}
+	resp = change("wrong-current-value", "password-long-enough-2")
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("password change wrong current = %d, want 401", resp.StatusCode)
+	}
+	resp.Body.Close()
+	resp = change("password-long-enough-1", "password-long-enough-2")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("password change = %d", resp.StatusCode)
+	}
+	cookieB := sessionCookie(t, resp)
+	resp.Body.Close()
+	if cookieB.Value == cookieA.Value {
+		t.Fatal("session token not rotated on password change")
+	}
+	resp = authDo(t, ts, http.MethodGet, "/api/v1/auth/me", nil, []*http.Cookie{cookieA}, nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old session after rotation = %d, want 401", resp.StatusCode)
+	}
+	resp.Body.Close()
+	resp = authDo(t, ts, http.MethodGet, "/api/v1/auth/me", nil, []*http.Cookie{cookieB}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("new session after rotation = %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+}
+
+func TestAuthAgentsUnaffected(t *testing.T) {
+	now := time.Now().UTC()
+	_, ts, _ := setupWithClock(t, func() time.Time { return now })
+	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"operator","password":"password-long-enough-1"}`), nil, nil)
+	resp.Body.Close()
+
+	deviceID, priv, _ := enrollAgent(t, ts, createCode(t, ts), "agentdev")
+	rep := protocol.Report{BootID: "b", AgentStartID: "s", Seq: 1, CollectedAt: now, UptimeSecs: 10}
+	iresp := ingest(t, ts, deviceID, priv, rep)
+	if iresp.StatusCode != http.StatusOK {
+		t.Fatalf("agent ingest with dashboard account present = %d", iresp.StatusCode)
+	}
+	iresp.Body.Close()
+	// Bearer still governs admin device routes for scripts.
+	var list []deviceStateView
+	if status := getJSON(t, ts, "/api/v1/devices", &list); status != http.StatusOK || len(list) != 1 {
+		t.Fatalf("bearer read API status=%d list=%+v", status, list)
+	}
+}
