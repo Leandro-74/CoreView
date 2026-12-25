@@ -36,7 +36,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: coreview <serve|version>")
+		return errors.New("usage: coreview <serve|version|backup|restore>")
 	}
 	switch args[0] {
 	case "version":
@@ -44,9 +44,67 @@ func run(args []string) error {
 		return nil
 	case "serve":
 		return serve(args[1:])
+	case "backup":
+		return backupCmd(args[1:])
+	case "restore":
+		return restoreCmd(args[1:])
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+// backupCmd writes a consistent VACUUM INTO copy of the database.
+// The server may keep running: the store serializes the copy.
+func backupCmd(args []string) error {
+	fs := flag.NewFlagSet("backup", flag.ExitOnError)
+	dataDir := fs.String("data-dir", "data", "directory holding coreview.db")
+	out := fs.String("out", "", "backup destination file (must not exist)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *out == "" {
+		return errors.New("-out is required")
+	}
+	dbPath := filepath.Join(*dataDir, "coreview.db")
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("database not found at %s: run serve first or fix -data-dir", dbPath)
+		}
+		return err
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if err := st.Backup(*out); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "backup written to %s\n", *out)
+	return nil
+}
+
+// restoreCmd replaces coreview.db with a validated backup copy.
+// The server must be stopped; the command does not check this.
+func restoreCmd(args []string) error {
+	fs := flag.NewFlagSet("restore", flag.ExitOnError)
+	dataDir := fs.String("data-dir", "data", "directory holding coreview.db")
+	in := fs.String("in", "", "backup file to restore from")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *in == "" {
+		return errors.New("-in is required")
+	}
+	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
+		return err
+	}
+	dest := filepath.Join(*dataDir, "coreview.db")
+	if err := store.RestoreFile(*in, dest); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "restored %s -> %s\n", *in, dest)
+	return nil
 }
 
 func serve(args []string) error {
