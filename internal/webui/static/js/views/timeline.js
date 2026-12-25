@@ -1,0 +1,160 @@
+import { esc, formatCause, formatDateTime, formatRelative } from "../format.js";
+import { t } from "../i18n.js";
+import { icon } from "../icons.js";
+import { refreshData, setSelectedDevice, store } from "../state.js";
+
+const WINDOWS = ["24h", "7d", "30d", "all"];
+const CATEGORIES = ["all", "contact", "system", "ingest", "maintenance"];
+
+let categoryFilter = "all";
+
+function eventCategory(type) {
+  switch (type) {
+    case "device_seen":
+    case "contact_late":
+    case "contact_unresponsive":
+    case "contact_recovered":
+    case "server_correlated_outage":
+      return "contact";
+    case "reboot_detected":
+    case "agent_restarted":
+    case "suspend_resumed":
+    case "device_revoked":
+      return "system";
+    case "report_duplicate":
+    case "ingest_rejected":
+      return "ingest";
+    case "maintenance_started":
+    case "maintenance_ended":
+      return "maintenance";
+    default:
+      return "system";
+  }
+}
+
+function eventIcon(type) {
+  switch (type) {
+    case "contact_unresponsive":
+    case "ingest_rejected":
+    case "server_correlated_outage":
+      return "alertTriangle";
+    case "contact_recovered":
+    case "device_seen":
+      return "check";
+    case "reboot_detected":
+    case "agent_restarted":
+      return "refresh";
+    default:
+      return "clock";
+  }
+}
+
+export function render(container) {
+  const dev = store.devices.find((d) => d.id === store.selectedDeviceId);
+  if (!dev) {
+    const devices = store.devices || [];
+    container.innerHTML = `
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">${esc(t("timeline.pick_device"))}</h1>
+          <p class="page-subtitle">${esc(t("metrics.pick_device_desc"))}</p>
+        </div>
+      </div>
+      <div class="adw-group">
+        ${devices.map((d) => `
+          <div class="adw-row adw-row-interactive" data-tl-pick="${esc(d.id)}" role="button" tabindex="0">
+            <div class="adw-row-main">
+              <div class="adw-row-title">
+                <span class="status-dot ${esc(d.contact_state)}"></span>
+                <span>${esc(d.name)}</span>
+              </div>
+              <div class="adw-row-desc">${esc(t(`state.${d.contact_state}`))}</div>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+    container.querySelectorAll("[data-tl-pick]").forEach((el) => {
+      el.addEventListener("click", () => {
+        setSelectedDevice(el.dataset.tlPick);
+        refreshData(true);
+      });
+    });
+    return;
+  }
+
+  const events = [...(store.timeline || [])]
+    .reverse()
+    .filter((ev) => categoryFilter === "all" || eventCategory(ev.type) === categoryFilter);
+
+  container.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">${esc(t("timeline.title"))} · ${esc(dev.name)}</h1>
+        <p class="page-subtitle">${esc(t("timeline.sub"))}</p>
+      </div>
+      <div class="page-actions">
+        <div class="segmented" role="group" aria-label="Window">
+          ${WINDOWS.map((w) => `
+            <button type="button" class="segmented-btn ${store.timelineWindow === w ? "is-active" : ""}" data-tl-win="${w}">
+              ${esc(w === "all" ? t("timeline.filter_all") : w)}
+            </button>
+          `).join("")}
+        </div>
+        <div class="segmented" role="group" aria-label="Category">
+          ${CATEGORIES.map((c) => `
+            <button type="button" class="segmented-btn ${categoryFilter === c ? "is-active" : ""}" data-tl-cat="${c}">
+              ${esc(t(`timeline.filter_${c}`))}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    </div>
+
+    ${events.length === 0 ? `
+      <div class="panel empty-state">
+        <div class="empty-icon">${icon("clock", "icon-lg")}</div>
+        <h2 class="empty-title">${esc(t("timeline.empty_title"))}</h2>
+        <p class="empty-desc">${esc(t("timeline.empty_desc"))}</p>
+      </div>
+    ` : `
+      <div class="adw-group">
+        ${events.map((ev) => {
+          const dataEntries = Object.entries(ev.data || {});
+          const evTitle = t(`timeline.ev.${ev.type}`);
+          return `
+            <div class="timeline-item">
+              <span class="timeline-icon">${icon(eventIcon(ev.type), "icon-sm")}</span>
+              <div class="timeline-body">
+                <div class="timeline-head">
+                  <span class="timeline-title">${esc(evTitle === `timeline.ev.${ev.type}` ? ev.type : evTitle)}</span>
+                  <span class="timeline-time tabular" title="${esc(formatDateTime(ev.at))}">${esc(formatDateTime(ev.at))} · ${esc(formatRelative(ev.at))}</span>
+                </div>
+                ${(ev.cause || dataEntries.length > 0) ? `
+                  <div class="timeline-meta">
+                    ${ev.cause ? `<span class="pill">${esc(formatCause(ev.cause, ev.confidence))}</span>` : ""}
+                    ${dataEntries.map(([k, v]) => `<span class="pill mono">${esc(k)}=${esc(String(v))}</span>`).join("")}
+                  </div>
+                ` : ""}
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `}
+  `;
+
+  container.querySelectorAll("[data-tl-win]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      store.timelineWindow = btn.dataset.tlWin;
+      refreshData(true);
+    });
+  });
+
+  container.querySelectorAll("[data-tl-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      categoryFilter = btn.dataset.tlCat;
+      render(container);
+    });
+  });
+}
