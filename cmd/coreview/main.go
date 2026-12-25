@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"coreview/internal/notify"
 	"coreview/internal/server"
 	"coreview/internal/store"
 )
@@ -141,7 +142,12 @@ func serve(args []string) error {
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	bootTime := time.Now().UTC()
-	srv, err := server.New(server.Config{Store: st, AdminToken: adminToken, Logger: logger, BootTime: bootTime})
+	registry, err := notify.LoadRegistry(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("notify configuration: %w", err)
+	}
+	channels := registry.List()
+	srv, err := server.New(server.Config{Store: st, AdminToken: adminToken, Logger: logger, BootTime: bootTime, NotifyChannels: channels})
 	if err != nil {
 		return err
 	}
@@ -159,6 +165,10 @@ func serve(args []string) error {
 	go runRetentionLoop(ctx, st, logger)
 	go runFleetOutageLoop(ctx, st, logger, bootTime)
 	go runAlertLoop(ctx, srv, logger)
+	if len(channels) > 0 {
+		dispatcher := &notify.Dispatcher{Store: st, Channels: channels, Logger: logger}
+		go dispatcher.Run(ctx, 15*time.Second)
+	}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -170,7 +180,7 @@ func serve(args []string) error {
 	if tlsConfigured {
 		mode = "tls"
 	}
-	logger.Info("coreview serving", "listen", *listen, "mode", mode, "version", version)
+	logger.Info("coreview serving", "listen", *listen, "mode", mode, "version", version, "notify_channels", registry.Types())
 	var serveErr error
 	if tlsConfigured {
 		serveErr = httpServer.ListenAndServeTLS(*tlsCert, *tlsKey)
