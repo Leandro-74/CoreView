@@ -65,10 +65,8 @@ setup is pending before it can be used for integration tests.
   (tracked in #1); run the prototype spikes listed in
   `docs/RESEARCH.md` before fixing exact numbers (timers, thresholds,
   footprint).
-- Write the first ADRs (transport/stack/enrollment), then
-  alerts/notifications, then hand the GUI to the dedicated interface
-  work. Fix the Windows notebook SSH setup and run the Windows agent
-  there.
+- After the ADRs: alerts/notifications (#3), then hand the GUI (#4) to
+  the dedicated interface work.
 
 ## Blockers
 
