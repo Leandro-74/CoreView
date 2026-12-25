@@ -21,7 +21,7 @@ commit as the change.
 | P0b — License decision (**Done**) | #5 | — | `LICENSE`, READMEs | License chosen and linked from both READMEs |
 | P1 — Device state, events, and read API contract (**Done**) | #6 | #1 (decisions) | `docs/` (contract), no code | State model, event types, per-class timers, and read endpoints frozen in docs |
 | P2 — Retention tiers, rollups, cleanup, backup (**Done**) | #7 | #1 (storage) | `internal/store` (migrations) | Late-sample rollups correct in tests; backup/restore round-trip tested |
-| P3 — Contact-state derivation and timeline events | #8 | #6, after #7 | `internal/store`, `internal/server` | State/event tests pass for suspend, reboot, network backfill, fleet outage |
+| P3 — Contact-state derivation and timeline events (**Done**) | #8 | #6, after #7 | `internal/store`, `internal/server` | State/event tests pass for suspend, reboot, network backfill, fleet outage |
 | P4 — Agent service install (systemd / Windows Service) | #9 | Protocol v1 freeze (#1) | `internal/agent`, `cmd/coreview-agent` | Agent reports after reboot on Linux; install/uninstall idempotent |
 | P5 — Windows agent runtime verification | #2 | Notebook SSH access (external) | Test-only; fixes in `internal/agent`/`internal/collector` if found | Windows agent enrolls and reports; result recorded in `docs/STATUS.md` |
 | P6 — Alert rules engine and incident store | #10 | #8 | `internal/store` (migrations), `internal/server`, new alert code | Anti-flap/dedup/silence tests pass; emits `NotificationEvent` to outbox |
