@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"coreview/internal/notify"
+	"coreview/internal/report"
 	"coreview/internal/server"
 	"coreview/internal/store"
 )
@@ -147,6 +148,14 @@ func serve(args []string) error {
 		return fmt.Errorf("notify configuration: %w", err)
 	}
 	channels := registry.List()
+	deadmanURL, deadmanMinutes, err := report.LoadDeadmanConfig(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("dead-man configuration: %w", err)
+	}
+	scheduler := &report.Scheduler{
+		Store: st, BootTime: bootTime, Logger: logger,
+		DeadmanURL: deadmanURL, DeadmanInterval: time.Duration(deadmanMinutes) * time.Minute,
+	}
 	srv, err := server.New(server.Config{Store: st, AdminToken: adminToken, Logger: logger, BootTime: bootTime, NotifyChannels: channels})
 	if err != nil {
 		return err
@@ -169,6 +178,7 @@ func serve(args []string) error {
 		dispatcher := &notify.Dispatcher{Store: st, Channels: channels, Logger: logger}
 		go dispatcher.Run(ctx, 15*time.Second)
 	}
+	go scheduler.Run(ctx)
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -180,7 +190,7 @@ func serve(args []string) error {
 	if tlsConfigured {
 		mode = "tls"
 	}
-	logger.Info("coreview serving", "listen", *listen, "mode", mode, "version", version, "notify_channels", registry.Types())
+	logger.Info("coreview serving", "listen", *listen, "mode", mode, "version", version, "notify_channels", registry.Types(), "deadman_configured", deadmanURL != "")
 	var serveErr error
 	if tlsConfigured {
 		serveErr = httpServer.ListenAndServeTLS(*tlsCert, *tlsKey)
