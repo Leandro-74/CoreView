@@ -26,3 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Notification channels (Telegram, SMTP relay, webhook) with
   HMAC/SSRF-guarded webhooks, retry backoff, and channel health (#11).
 - Scheduled daily/weekly reports and external dead-man switch (#12).
+- Dashboard authentication: Argon2id accounts, server-side sessions,
+  login throttling, and password rotation; bearer token kept for
+  API/scripts (#13).

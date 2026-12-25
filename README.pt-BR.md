@@ -27,6 +27,7 @@ Implementado na base:
 - Revogar um dispositivo na hora pela API de administração.
 - Avaliar regras de alerta, acompanhar incidentes (ack/snooze/silence) e entregar notificações via Telegram, relay SMTP ou webhook.
 - Gerar resumos diários e semanais, e pingar um dead-man switch externo opcional.
+- Entrar no painel com senha de conta (Argon2id + sessões no servidor); o token de administrador continua para API/scripts.
 
 Ainda planejados:
 
@@ -122,6 +123,16 @@ Ative os relatórios agendados com `PUT /api/v1/admin/report-settings` (`enabled
 export COREVIEW_DEADMAN_URL=https://hc-ping.example/<token>
 export COREVIEW_DEADMAN_INTERVAL_MINUTES=60
 ```
+
+### Autenticação do painel
+
+Contas de navegador são separadas das credenciais dos agentes e do token bearer de administrador (que continua credencial de API/scripts):
+
+- Somente na primeira execução: `POST /api/v1/auth/setup` com `{"username":"...","password":"..."}` (senha mínima de 15 caracteres) cria a primeira conta e um cookie de sessão; chamadas seguintes recebem `409`.
+- `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` e `POST /api/v1/auth/password` (confere a senha atual e rotaciona as demais sessões).
+- Sessões ficam no servidor (somente hashes dos tokens), com expiração absoluta de 7 dias / inatividade de 24 horas, cookies `HttpOnly` + `SameSite=Lax`; `Secure` sob TLS, com `COREVIEW_COOKIE_SECURE=1` ou via `X-Forwarded-Proto` quando `COREVIEW_TRUST_FORWARDED_PROTO=1` atrás do seu próprio proxy.
+- Mutações pelo navegador devem enviar o cabeçalho `X-CoreView-Request: 1` (defesa CSRF); pedidos com token bearer são isentos.
+- Login tem limite por IP e por conta, com erros genéricos. Enrollment/ingest dos agentes (Ed25519) não muda.
 
 ### Opções
 
