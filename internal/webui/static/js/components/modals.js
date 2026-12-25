@@ -1,7 +1,8 @@
 import { api } from "../api.js";
-import { esc } from "../format.js";
+import { esc, formatDurationSeconds } from "../format.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
+import { renderQrSvg } from "../qr.js";
 import { showToast } from "./toast.js";
 
 function dialogEl() {
@@ -350,7 +351,146 @@ export function openRuleDialog({ rule, devices, onDone }) {
   });
 }
 
-// Placeholder hook replaced when qr.js is wired in Step 7.
-export async function openEnrollDialog() {
-  showToast(t("common.loading"));
+export async function openEnrollDialog({ onDone } = {}) {
+  let countdownTimer = null;
+  const clearTimer = () => {
+    if (countdownTimer) {
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+    }
+  };
+
+  const renderLoading = () => {
+    showDialogHtml(`
+      <div class="dialog-head">
+        <h2 class="dialog-title">${esc(t("enroll.title"))}</h2>
+        <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
+      </div>
+      <div class="dialog-body">
+        <div class="skeleton" style="height:220px"></div>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-secondary" data-dlg-close>${esc(t("common.close"))}</button>
+      </div>
+    `);
+  };
+
+  const generate = async () => {
+    clearTimer();
+    renderLoading();
+    try {
+      const data = await api.createEnrollment();
+      const origin = window.location.origin;
+      const qrPayload = JSON.stringify({ server: origin, code: data.code });
+      let qrSvg = "";
+      try {
+        qrSvg = renderQrSvg(qrPayload, 172);
+      } catch (_) {
+        qrSvg = "";
+      }
+
+      const linuxCmd = `COREVIEW_ENROLL_CODE='${data.code}' coreview-agent enroll -server ${origin}`;
+      const winCmd = `$env:COREVIEW_ENROLL_CODE='${data.code}'; .\\coreview-agent.exe enroll -server ${origin}`;
+      let activeOs = "linux";
+
+      showDialogHtml(`
+        <div class="dialog-head">
+          <h2 class="dialog-title">${esc(t("enroll.title"))}</h2>
+          <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
+        </div>
+        <div class="dialog-body">
+          <p style="font-size:13px;color:var(--text-secondary)">${esc(t("enroll.desc"))}</p>
+
+          ${qrSvg ? `
+            <div class="qr-wrap">
+              <div class="qr-plate">${qrSvg}</div>
+              <span class="field-hint">${esc(t("enroll.qr_caption"))}</span>
+            </div>
+          ` : ""}
+
+          <div class="field">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <span class="field-label">${esc(t("enroll.code_label"))}</span>
+              <span class="pill tabular" id="enroll-countdown"></span>
+            </div>
+            <div class="code-box">
+              <code id="enroll-code-val">${esc(data.code)}</code>
+              <button type="button" class="btn btn-ghost btn-icon" id="copy-enroll-code" title="${esc(t("common.copy"))}">${icon("copy", "icon-sm")}</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <div class="segmented" role="group">
+                <button type="button" class="segmented-btn is-active" data-os-cmd="linux">${esc(t("enroll.linux_tab"))}</button>
+                <button type="button" class="segmented-btn" data-os-cmd="windows">${esc(t("enroll.windows_tab"))}</button>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="copy-enroll-cmd">
+                ${icon("copy", "icon-sm")}
+                <span>${esc(t("common.copy"))}</span>
+              </button>
+            </div>
+            <div class="code-box"><code id="enroll-cmd-code">${esc(linuxCmd)}</code></div>
+          </div>
+        </div>
+        <div class="dialog-foot">
+          <button type="button" class="btn btn-secondary" id="enroll-regen-btn">${esc(t("enroll.regenerate"))}</button>
+          <button type="button" class="btn btn-primary" data-dlg-close>${esc(t("common.close"))}</button>
+        </div>
+      `, (dlg) => {
+        dlg.addEventListener("close", clearTimer, { once: true });
+
+        const cdEl = dlg.querySelector("#enroll-countdown");
+        const updateCountdown = () => {
+          const rem = Math.floor((Date.parse(data.expires_at) - Date.now()) / 1000);
+          if (rem <= 0) {
+            cdEl.textContent = t("enroll.expired");
+            cdEl.className = "pill pill-unresponsive";
+            clearTimer();
+          } else {
+            cdEl.textContent = t("enroll.expires", { time: formatDurationSeconds(rem) });
+          }
+        };
+        updateCountdown();
+        countdownTimer = setInterval(updateCountdown, 1000);
+
+        const cmdCode = dlg.querySelector("#enroll-cmd-code");
+        dlg.querySelectorAll("[data-os-cmd]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            activeOs = btn.dataset.osCmd;
+            dlg.querySelectorAll("[data-os-cmd]").forEach((b) => b.classList.toggle("is-active", b === btn));
+            cmdCode.textContent = activeOs === "linux" ? linuxCmd : winCmd;
+          });
+        });
+
+        dlg.querySelector("#copy-enroll-code")?.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(data.code);
+            showToast(t("overview.copied"), "success");
+          } catch (_) {}
+        });
+
+        dlg.querySelector("#copy-enroll-cmd")?.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(activeOs === "linux" ? linuxCmd : winCmd);
+            showToast(t("overview.copied"), "success");
+          } catch (_) {}
+        });
+
+        dlg.querySelector("#enroll-regen-btn")?.addEventListener("click", generate);
+        onDone?.();
+      });
+    } catch (err) {
+      showDialogHtml(`
+        <div class="dialog-head">
+          <h2 class="dialog-title">${esc(t("enroll.title"))}</h2>
+          <button type="button" class="btn btn-ghost btn-icon" data-dlg-close>${icon("x", "icon-sm")}</button>
+        </div>
+        <div class="dialog-body"><p class="field-error">${esc(err.message || t("common.unknown_error"))}</p></div>
+        <div class="dialog-foot"><button type="button" class="btn btn-primary" data-dlg-close>${esc(t("common.close"))}</button></div>
+      `);
+    }
+  };
+
+  await generate();
 }
