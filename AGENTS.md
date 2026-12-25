@@ -24,9 +24,10 @@ beyond this base wait for them.
 ## Issue tracking
 
 Yes — this is a developed/shared project, so changes require a GitHub
-issue first, per the global workflow. The GitHub remote has not been
-created yet; creating it (owner, visibility, license) is a pending
-decision. Until then, do not invent issue numbers.
+issue first, per the global workflow. Remote:
+https://github.com/Leandro-74/CoreView (public, default branch `main`).
+Initial backlog: #1 ADRs, #2 Windows agent verification, #3 alerts and
+reports, #4 web dashboard GUI, #5 license decision.
 
 ## Commands
 
