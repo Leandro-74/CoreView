@@ -2,6 +2,8 @@
 
 Status: **draft — research phase**. Nothing here is an accepted decision.
 Decisions become binding only through an ADR in `docs/adr/`.
+Implementation is split into parts with dependencies and file-boundary
+rules in `docs/ROADMAP.md`.
 
 ## Concept
 

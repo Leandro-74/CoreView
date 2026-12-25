@@ -1,6 +1,7 @@
 # Documentation index
 
 - `ARCHITECTURE.md` — draft concept, components, invariants under study, and open decisions.
+- `ROADMAP.md` — work breakdown: parts, dependencies, file ownership, and conflict-avoidance rules.
 - `RESEARCH.md` — research questions, hypotheses, and where external research reports will be synthesized.
 - `STATUS.md` — current state, per-system verification, work in progress, next steps, and blockers.
 - `../CHANGELOG.md` — release notes following Keep a Changelog.
