@@ -17,3 +17,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Project license: Apache-2.0 (`LICENSE`), linked from both READMEs.
 - Device state, timeline events, per-class contact timers, and the
   read API frozen in `docs/CONTRACT.md` (#6).
+- Tiered retention, metric rollups, hourly cleanup, and `backup` /
+  `restore` commands for the server database (#7).

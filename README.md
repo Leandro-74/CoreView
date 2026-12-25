@@ -79,6 +79,15 @@ COREVIEW_ENROLL_CODE='<one-time-code>' ./bin/coreview-agent enroll -server http:
 4. Run `run` on the device. It reports every second by default.
 5. Change the interval later with `PUT /api/v1/admin/settings` (`{"report_interval_seconds": 5}`); agents adopt the new value on the next report.
 
+### Backup and restore
+
+```bash
+./bin/coreview backup -data-dir data -out data/backup.db
+./bin/coreview restore -data-dir data -in data/backup.db  # stop the server first
+```
+
+Backup is a consistent `VACUUM INTO` copy (never a naive copy of the live WAL database); restore validates integrity before replacing `coreview.db`. While serving, the server also runs retention hourly: raw reports 7 days, 5-minute rollups 90 days, hourly rollups 24 months.
+
 ### Options
 
 - **Server `-listen`**: listen address. Plaintext HTTP outside loopback is refused unless TLS certificates are configured or `COREVIEW_ALLOW_PLAINTEXT_HTTP=1` is set explicitly, for example behind a TLS reverse proxy.
