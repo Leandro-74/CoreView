@@ -346,3 +346,66 @@ func TestTimelineRebootAgentRestartSuspendBackfill(t *testing.T) {
 		}
 	})
 }
+
+func TestFleetOutageDetectionAndIdempotence(t *testing.T) {
+	s := openTemp(t)
+	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	var firstID string
+	for i, code := range []string{"code-f-1", "code-f-2", "code-f-3", "code-f-4"} {
+		dev := enrollTestDevice(t, s, code, "fleet")
+		if i == 0 {
+			firstID = dev.ID
+		}
+		if err := s.SetDeviceClass(dev.ID, DeviceClassServer); err != nil {
+			t.Fatal(err)
+		}
+		insertCPUReport(t, s, dev.ID, 1, base, 10)
+	}
+	now := base.Add(3 * time.Minute)
+	created, start, err := s.DetectFleetOutage(now, time.Time{}, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created != 4 || !start.Equal(base.Add(150*time.Second)) {
+		t.Fatalf("detect created=%d start=%v", created, start)
+	}
+	states, err := s.DeriveAll(now, time.Time{}, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range states {
+		if st.ContactState != ContactUnresponsive ||
+			st.Cause != CauseServerCorrelated || st.CauseConfidence != ConfidenceProbable {
+			t.Fatalf("fleet state = %+v", st)
+		}
+	}
+	created, _, err = s.DetectFleetOutage(now, time.Time{}, 30)
+	if err != nil || created != 0 {
+		t.Fatalf("redetect created=%d err=%v, want idempotent 0", created, err)
+	}
+	events, err := s.Timeline(firstID, base.Add(-time.Hour), base.Add(time.Hour), time.Time{}, 30, 500, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	findEvent(t, events, "server_correlated_outage")
+}
+
+func TestFleetOutageMinorityNoDetection(t *testing.T) {
+	s := openTemp(t)
+	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	for i, code := range []string{"code-m-1", "code-m-2", "code-m-3", "code-m-4"} {
+		dev := enrollTestDevice(t, s, code, "fleet")
+		if err := s.SetDeviceClass(dev.ID, DeviceClassServer); err != nil {
+			t.Fatal(err)
+		}
+		at := base
+		if i > 0 {
+			at = base.Add(170 * time.Second) // fresh at detection time
+		}
+		insertCPUReport(t, s, dev.ID, 1, at, 10)
+	}
+	created, _, err := s.DetectFleetOutage(base.Add(3*time.Minute), time.Time{}, 30)
+	if err != nil || created != 0 {
+		t.Fatalf("minority created=%d err=%v, want 0", created, err)
+	}
+}

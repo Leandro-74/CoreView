@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"fmt"
 	"sort"
 	"time"
 
@@ -397,4 +398,44 @@ func fleetCluster(states []DerivedState) (map[string]bool, time.Time, bool) {
 		return set, at, true
 	}
 	return try(2*time.Minute, 0.70)
+}
+
+// DetectFleetOutage evaluates fleet correlation at now and stores
+// one server_correlated_outage event per affected device (unique
+// IDs per window make repeated evaluation idempotent). The serve
+// loop calls this periodically; read paths use the same cluster
+// computation without writing.
+func (s *Store) DetectFleetOutage(now, serverBoot time.Time, expectedSeconds int) (created int, windowStart time.Time, err error) {
+	states, err := s.DeriveAll(now, serverBoot, expectedSeconds)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	cluster, start, ok := fleetCluster(states)
+	if !ok {
+		return 0, time.Time{}, nil
+	}
+	ids := make([]string, 0, len(cluster))
+	for id := range cluster {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		ev := Event{
+			ID:         fmt.Sprintf("fleet:%d:%s", start.Unix(), id),
+			DeviceID:   id,
+			Type:       "server_correlated_outage",
+			At:         start,
+			Cause:      CauseServerCorrelated,
+			Confidence: ConfidenceProbable,
+			Data:       map[string]any{"devices_affected": float64(len(ids))},
+		}
+		c, err := s.RecordEvent(ev)
+		if err != nil {
+			return created, start, err
+		}
+		if c {
+			created++
+		}
+	}
+	return created, start, nil
 }
