@@ -61,6 +61,9 @@ func Open(path string) (*Store, error) {
 		"PRAGMA busy_timeout=5000",
 		"PRAGMA foreign_keys=ON",
 		"PRAGMA synchronous=NORMAL",
+		// Bounded page cache (2 MiB in KiB units): ADR-0004
+		// prototype item for #7; predictable Pi footprint.
+		"PRAGMA cache_size=-2000",
 	} {
 		if _, err := db.Exec(pragma); err != nil {
 			db.Close()
