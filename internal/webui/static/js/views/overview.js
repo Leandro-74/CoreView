@@ -245,7 +245,10 @@ function renderDeviceDetail(container, { onNavigate }) {
           </div>
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.network"))}</span>
-            <span class="metric-value tabular" style="font-size:16px">↓ ${esc(formatRate(lastRxRate))} · ↑ ${esc(formatRate(lastTxRate))}</span>
+            <span class="metric-value tabular" style="font-size:15.5px;display:flex;flex-wrap:wrap;gap:4px 10px">
+              <span style="white-space:nowrap">↓ ${esc(formatRate(lastRxRate))}</span>
+              <span style="white-space:nowrap">↑ ${esc(formatRate(lastTxRate))}</span>
+            </span>
             <span class="metric-sub tabular">${esc(t("overview.network_total", { rx: formatBytes(rep.network_rx_bytes), tx: formatBytes(rep.network_tx_bytes) }))}</span>
           </div>
           <div class="panel metric-cell">

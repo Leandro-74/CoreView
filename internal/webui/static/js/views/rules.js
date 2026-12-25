@@ -17,6 +17,24 @@ function describeRule(r, devMap) {
   return `${r.metric} ${op} ${r.threshold} · ${scope} · for ${r.for_seconds}s`;
 }
 
+function toRulePayload(rule, overrides = {}) {
+  return {
+    name: rule.name,
+    device_id: rule.device_id || "",
+    type: rule.type,
+    metric: rule.metric || "",
+    operator: rule.operator || "",
+    threshold: rule.threshold ?? 0,
+    severity: rule.severity,
+    for_seconds: rule.for_seconds ?? 0,
+    hysteresis: rule.hysteresis ?? 0,
+    keep_firing_for_seconds: rule.keep_firing_for_seconds ?? 0,
+    repeat_interval_seconds: rule.repeat_interval_seconds || 14400,
+    enabled: Boolean(rule.enabled),
+    ...overrides
+  };
+}
+
 export function render(container) {
   const rules = store.rules || [];
   const devices = store.devices || [];
@@ -78,7 +96,7 @@ export function render(container) {
       if (!rule) return;
       sw.disabled = true;
       try {
-        await api.updateRule(rule.id, { ...rule, enabled: !rule.enabled });
+        await api.updateRule(rule.id, toRulePayload(rule, { enabled: !rule.enabled }));
         await refreshData(true);
       } catch (err) {
         showToast(err.message || t("common.unknown_error"), "error");

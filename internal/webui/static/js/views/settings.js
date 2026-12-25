@@ -129,12 +129,12 @@ function renderCollection(pane) {
 
   pane.innerHTML = `
     <div class="adw-group">
-      <div class="adw-row" style="flex-wrap:wrap">
+      <div class="adw-row" style="flex-direction:column;align-items:stretch;gap:12px">
         <div class="adw-row-main">
           <div class="adw-row-title">${esc(t("collection.interval"))}</div>
           <div class="adw-row-desc">${esc(t("collection.interval_desc"))}</div>
         </div>
-        <div class="adw-row-end" style="flex-wrap:wrap">
+        <div class="adw-row-end" style="flex-wrap:wrap;justify-content:space-between">
           <div class="segmented">
             ${presets.map((p) => `<button type="button" class="segmented-btn ${interval === p ? "is-active" : ""}" data-int-preset="${p}">${p}s</button>`).join("")}
           </div>
@@ -145,7 +145,7 @@ function renderCollection(pane) {
         </div>
       </div>
 
-      <div class="adw-row" style="flex-wrap:wrap">
+      <div class="adw-row" style="flex-direction:column;align-items:stretch;gap:12px">
         <div class="adw-row-main">
           <div class="adw-row-title">${esc(t("collection.refresh"))}</div>
           <div class="adw-row-desc">${esc(t("collection.refresh_desc"))}</div>

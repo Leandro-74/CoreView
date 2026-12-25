@@ -103,7 +103,7 @@
 
     root.style.setProperty("--accent", accentHex);
     var lum = relativeLuminance(accentHex);
-    root.style.setProperty("--accent-fg", lum > 0.42 ? "#181c23" : "#f5f7fa");
+    root.style.setProperty("--accent-fg", lum > 0.22 ? "#181c23" : "#f5f7fa");
     return { theme: current.theme, resolvedTheme: resolved, accent: current.accent, accentHex: accentHex };
   }
 

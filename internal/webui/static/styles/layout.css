@@ -197,6 +197,7 @@
 }
 
 .device-picker-name {
+  display: block;
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -205,6 +206,7 @@
 }
 
 .device-picker-meta {
+  display: block;
   font-size: 11.5px;
   color: var(--text-muted);
   white-space: nowrap;
@@ -271,6 +273,7 @@
 }
 
 .device-option-name {
+  display: block;
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
@@ -279,6 +282,7 @@
 }
 
 .device-option-sub {
+  display: block;
   font-size: 11.5px;
   color: var(--text-muted);
 }
