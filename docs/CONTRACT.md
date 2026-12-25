@@ -129,7 +129,7 @@ Derived on read:
 | `contact_recovered` | Second consecutive valid beat restores `online` |
 | `reboot_detected` | `boot_id` changes between consecutive reports |
 | `agent_restarted` | Same `boot_id`, new `agent_start_id`, after a gap with no samples implied |
-| `suspend_resumed` | Retrospective suspend evidence closes a gap (future diagnostics) |
+| `suspend_resumed` | Retrospective suspend evidence closes a gap (probable from stored `collected_at` vs `uptime_seconds` deltas across the gap; confirmed dual-clock diagnostics remain future protocol work) |
 | `maintenance_started` / `maintenance_ended` | Stored window boundary crossed |
 | `device_revoked` | `revoked_at` instant (contact becomes `retired`) |
 

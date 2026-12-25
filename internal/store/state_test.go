@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"coreview/internal/protocol"
 )
 
 func TestDeviceClassDefaultAndSet(t *testing.T) {
@@ -226,4 +228,121 @@ func TestDeriveCurrentStatesAndTiers(t *testing.T) {
 	if st.ContactState != ContactOnline {
 		t.Fatalf("boot grace = %+v, want online", st)
 	}
+}
+
+func insertFullReport(t *testing.T, s *Store, deviceID, boot, start string, seq uint64, collected time.Time, uptime uint64, ingested time.Time) {
+	t.Helper()
+	r := protocol.Report{BootID: boot, AgentStartID: start, Seq: seq,
+		CollectedAt: collected, UptimeSecs: uptime}
+	if _, err := s.InsertReport(deviceID, r, ingested); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func eventTypes(events []Event) []string {
+	out := make([]string, len(events))
+	for i, e := range events {
+		out[i] = e.Type
+	}
+	return out
+}
+
+func findEvent(t *testing.T, events []Event, typ string) Event {
+	t.Helper()
+	for _, e := range events {
+		if e.Type == typ {
+			return e
+		}
+	}
+	t.Fatalf("event %s not found in %v", typ, eventTypes(events))
+	return Event{}
+}
+
+func hasEvent(events []Event, typ string) bool {
+	for _, e := range events {
+		if e.Type == typ {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTimelineRebootAgentRestartSuspendBackfill(t *testing.T) {
+	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	from, to := base.Add(-time.Hour), base.Add(3*time.Hour)
+
+	t.Run("reboot", func(t *testing.T) {
+		s := openTemp(t)
+		dev := enrollTestDevice(t, s, "code-t-reboot", "srv")
+		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 1, base, 100, base)
+		insertFullReport(t, s, dev.ID, "boot-b", "start-2", 1, base.Add(30*time.Second), 5, base.Add(30*time.Second))
+		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, 500, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		findEvent(t, events, "device_seen")
+		findEvent(t, events, "reboot_detected")
+		if hasEvent(events, "agent_restarted") {
+			t.Fatalf("reboot also emitted agent_restarted: %v", eventTypes(events))
+		}
+	})
+
+	t.Run("agent restart same boot", func(t *testing.T) {
+		s := openTemp(t)
+		dev := enrollTestDevice(t, s, "code-t-restart", "srv")
+		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 9, base, 900, base)
+		insertFullReport(t, s, dev.ID, "boot-a", "start-2", 1, base.Add(30*time.Second), 930, base.Add(30*time.Second))
+		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, 500, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		findEvent(t, events, "agent_restarted")
+		if hasEvent(events, "reboot_detected") {
+			t.Fatalf("same-boot restart emitted reboot: %v", eventTypes(events))
+		}
+	})
+
+	t.Run("suspend", func(t *testing.T) {
+		s := openTemp(t)
+		dev := enrollTestDevice(t, s, "code-t-suspend", "srv")
+		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 1, base, 1000, base)
+		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 2, base.Add(2*time.Hour), 1300, base.Add(2*time.Hour))
+		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 3, base.Add(2*time.Hour+30*time.Second), 1330, base.Add(2*time.Hour+30*time.Second))
+		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, 500, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		findEvent(t, events, "contact_unresponsive")
+		sus := findEvent(t, events, "suspend_resumed")
+		if sus.Cause != CauseSuspend || sus.Confidence != ConfidenceProbable {
+			t.Fatalf("suspend event = %+v", sus)
+		}
+		rec := findEvent(t, events, "contact_recovered")
+		if rec.Data["segment_cause"] != CauseSuspend {
+			t.Fatalf("recovered segment = %+v", rec.Data)
+		}
+	})
+
+	t.Run("network backfill", func(t *testing.T) {
+		s := openTemp(t)
+		dev := enrollTestDevice(t, s, "code-t-backfill", "srv")
+		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 1, base, 1000, base)
+		// Spooled during a 1 h network loss, delivered at base+1h.
+		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 2, base.Add(30*time.Minute), 2800, base.Add(time.Hour))
+		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 3, base.Add(31*time.Minute), 2860, base.Add(time.Hour+time.Minute))
+		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, 500, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		findEvent(t, events, "contact_unresponsive")
+		rec := findEvent(t, events, "contact_recovered")
+		if rec.Data["segment_cause"] != CauseNetworkUnreachable {
+			t.Fatalf("recovered segment = %+v, want network backfill", rec.Data)
+		}
+		for _, banned := range []string{"suspend_resumed", "reboot_detected", "agent_restarted"} {
+			if hasEvent(events, banned) {
+				t.Fatalf("backfill emitted %s: %v", banned, eventTypes(events))
+			}
+		}
+	})
 }

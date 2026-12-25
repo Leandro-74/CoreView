@@ -1,0 +1,310 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+	"sort"
+	"time"
+)
+
+// scanReportRows scans report rows in query order.
+func scanReportRows(rows *sql.Rows) ([]ReportRow, error) {
+	var out []ReportRow
+	for rows.Next() {
+		var rr ReportRow
+		var ingestedAt string
+		var collectedAt sql.NullString
+		var cpu, mem, diskP sql.NullFloat64
+		var dTotal, dUsed, rx, tx sql.NullInt64
+		var batt, load sql.NullFloat64
+		if err := rows.Scan(&ingestedAt, &rr.Report.BootID, &rr.Report.AgentStartID,
+			&rr.Report.Seq, &collectedAt, &rr.Report.UptimeSecs, &cpu, &mem, &diskP,
+			&dTotal, &dUsed, &rx, &tx, &batt, &load); err != nil {
+			return nil, err
+		}
+		rr.IngestedAt, _ = time.Parse(time.RFC3339Nano, ingestedAt)
+		if collectedAt.Valid {
+			rr.Report.CollectedAt, _ = time.Parse(time.RFC3339Nano, collectedAt.String)
+		}
+		rr.Report.CPUPercent = nullFloatPtr(cpu)
+		rr.Report.MemoryPercent = nullFloatPtr(mem)
+		rr.Report.DiskPercent = nullFloatPtr(diskP)
+		rr.Report.BatteryPercent = nullFloatPtr(batt)
+		rr.Report.LoadAvg1 = nullFloatPtr(load)
+		rr.Report.DiskTotalBytes = nullUintPtr(dTotal)
+		rr.Report.DiskUsedBytes = nullUintPtr(dUsed)
+		rr.Report.NetworkRxBytes = nullUintPtr(rx)
+		rr.Report.NetworkTxBytes = nullUintPtr(tx)
+		out = append(out, rr)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+const reportColumns = `ingested_at, boot_id, agent_start_id, seq, collected_at, uptime_seconds,
+	cpu_percent, memory_percent, disk_percent, disk_total_bytes, disk_used_bytes,
+	network_rx_bytes, network_tx_bytes, battery_percent, load_avg_1`
+
+// ReportHistory returns stored raw reports in [from, to) by ingest
+// time, newest first unless asc is set. Raw tier only: after #7
+// retention purges, older samples are gone by design.
+func (s *Store) ReportHistory(deviceID string, from, to time.Time, asc bool, limit, offset int) ([]ReportRow, error) {
+	if _, err := s.GetDevice(deviceID); err != nil {
+		return nil, err
+	}
+	limit, offset = clampPaging(limit, offset)
+	order := "DESC"
+	if asc {
+		order = "ASC"
+	}
+	q := fmt.Sprintf(`
+		SELECT %s FROM reports
+		WHERE device_id = ? AND %s >= ? AND %s < ?
+		ORDER BY ingested_at %s, seq %s LIMIT ? OFFSET ?`,
+		reportColumns, ingestedUnix, ingestedUnix, order, order)
+	rows, err := s.db.Query(q, deviceID, from.Unix(), to.Unix(), limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanReportRows(rows)
+}
+
+func clampPaging(limit, offset int) (int, int) {
+	if limit <= 0 {
+		limit = 500
+	}
+	if limit > 5000 {
+		limit = 5000
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	return limit, offset
+}
+
+func derivedEvent(deviceID, typ string, at time.Time) Event {
+	return Event{
+		ID:       fmt.Sprintf("derived:%s:%d", typ, at.UnixNano()),
+		DeviceID: deviceID,
+		Type:     typ,
+		At:       at,
+		Data:     map[string]any{},
+	}
+}
+
+func inWindow(at, from, to time.Time) bool {
+	return !at.Before(from) && at.Before(to)
+}
+
+func coveredAt(w *MaintenanceWindow, at time.Time) bool {
+	return w != nil && !at.Before(w.StartsAt) && at.Before(w.EndsAt)
+}
+
+// classifyGap assigns a retrospective segment cause to a closed
+// silence gap (CONTRACT.md axis 2). Suspend is probable when the
+// device wall clock advanced far more than uptime across the same
+// boot/start (stored collected_at vs uptime_seconds); network is
+// probable when the first post-gap sample is a backfilled spool
+// entry collected long before it was ingested.
+func classifyGap(prev, curr ReportRow, th Thresholds) (cause, confidence string, isSuspend bool) {
+	sameBootStart := prev.Report.BootID == curr.Report.BootID &&
+		prev.Report.AgentStartID == curr.Report.AgentStartID
+	if !sameBootStart {
+		return CauseUnknown, ConfidenceNone, false
+	}
+	if !prev.Report.CollectedAt.IsZero() && !curr.Report.CollectedAt.IsZero() {
+		wall := curr.Report.CollectedAt.Sub(prev.Report.CollectedAt)
+		upDelta := int64(curr.Report.UptimeSecs) - int64(prev.Report.UptimeSecs)
+		if upDelta >= 0 && wall > time.Duration(upDelta)*time.Second+2*time.Minute &&
+			wall > th.UnresponsiveAfter {
+			return CauseSuspend, ConfidenceProbable, true
+		}
+	}
+	if !curr.Report.CollectedAt.IsZero() && curr.Report.CollectedAt.After(prev.Report.CollectedAt) &&
+		curr.IngestedAt.Sub(curr.Report.CollectedAt) > th.LateAfter {
+		return CauseNetworkUnreachable, ConfidenceProbable, false
+	}
+	return CauseUnknown, ConfidenceNone, false
+}
+
+var timelineTypeOrder = map[string]int{
+	"device_seen":              0,
+	"reboot_detected":          1,
+	"agent_restarted":          1,
+	"maintenance_started":      2,
+	"contact_late":             3,
+	"contact_unresponsive":     4,
+	"suspend_resumed":          5,
+	"contact_recovered":        6,
+	"maintenance_ended":        6,
+	"device_revoked":           7,
+	"report_duplicate":         8,
+	"ingest_rejected":          8,
+	"server_correlated_outage": 9,
+}
+
+// Timeline merges derived contact/identity events (scanned from
+// stored reports in [from, to), with the latest prior report as
+// scan predecessor) with stored events, ordered by instant.
+// Derived transitions crossing into the window from a pre-window
+// report are emitted; history was never rewritten, only segment
+// causes are retrospective (CONTRACT.md principle 3).
+func (s *Store) Timeline(deviceID string, from, to time.Time, serverBoot time.Time, expectedSeconds, limit, offset int) ([]Event, error) {
+	dev, err := s.GetDevice(deviceID)
+	if err != nil {
+		return nil, err
+	}
+	th := ThresholdsFor(dev.DeviceClass, expectedSeconds)
+	windows, err := s.ListMaintenanceWindows(deviceID)
+	if err != nil {
+		return nil, err
+	}
+	// Predecessor: latest report ingested before the window.
+	var prev *ReportRow
+	prows, err := s.db.Query(`
+		SELECT `+reportColumns+` FROM reports
+		WHERE device_id = ? AND `+ingestedUnix+` < ?
+		ORDER BY ingested_at DESC, seq DESC LIMIT 1`, deviceID, from.Unix())
+	if err != nil {
+		return nil, err
+	}
+	prior, err := scanReportRows(prows)
+	prows.Close()
+	if err != nil {
+		return nil, err
+	}
+	if len(prior) > 0 {
+		p := prior[0]
+		prev = &p
+	}
+	winRows, err := s.db.Query(`
+		SELECT `+reportColumns+` FROM reports
+		WHERE device_id = ? AND `+ingestedUnix+` >= ? AND `+ingestedUnix+` < ?
+		ORDER BY ingested_at ASC, seq ASC`, deviceID, from.Unix(), to.Unix())
+	if err != nil {
+		return nil, err
+	}
+	win, err := scanReportRows(winRows)
+	winRows.Close()
+	if err != nil {
+		return nil, err
+	}
+
+	var derived []Event
+	recovering := false
+	beats := 0
+	segCause, segConfidence := CauseUnknown, ConfidenceNone
+	for i := range win {
+		curr := win[i]
+		at := curr.IngestedAt
+		if prev == nil {
+			ev := derivedEvent(deviceID, "device_seen", at)
+			ev.Data["boot_id"] = curr.Report.BootID
+			ev.Data["agent_start_id"] = curr.Report.AgentStartID
+			ev.Data["seq"] = float64(curr.Report.Seq)
+			derived = append(derived, ev)
+		} else {
+			if curr.Report.BootID != prev.Report.BootID {
+				ev := derivedEvent(deviceID, "reboot_detected", at)
+				ev.Cause = CauseReboot
+				ev.Confidence = ConfidenceProbable
+				ev.Data["previous_boot_id"] = prev.Report.BootID
+				ev.Data["boot_id"] = curr.Report.BootID
+				derived = append(derived, ev)
+			} else if curr.Report.AgentStartID != prev.Report.AgentStartID {
+				ev := derivedEvent(deviceID, "agent_restarted", at)
+				ev.Cause = CauseAgentRestartedSameBoot
+				ev.Confidence = ConfidenceProbable
+				ev.Data["previous_agent_start_id"] = prev.Report.AgentStartID
+				ev.Data["agent_start_id"] = curr.Report.AgentStartID
+				derived = append(derived, ev)
+			}
+			effPrev := prev.IngestedAt
+			if !serverBoot.IsZero() && serverBoot.After(prev.IngestedAt) && serverBoot.Before(curr.IngestedAt) {
+				effPrev = serverBoot
+			}
+			lateAt := effPrev.Add(th.LateAfter)
+			unrespAt := effPrev.Add(th.UnresponsiveAfter)
+			gapWindow := coveringWindow(windows, prev.IngestedAt, curr.IngestedAt)
+			if curr.IngestedAt.After(lateAt) {
+				var isSuspend bool
+				segCause, segConfidence, isSuspend = classifyGap(*prev, curr, th)
+				if inWindow(lateAt, from, to) && !coveredAt(gapWindow, lateAt) {
+					derived = append(derived, derivedEvent(deviceID, "contact_late", lateAt))
+				}
+				if curr.IngestedAt.After(unrespAt) && inWindow(unrespAt, from, to) && !coveredAt(gapWindow, unrespAt) {
+					derived = append(derived, derivedEvent(deviceID, "contact_unresponsive", unrespAt))
+				}
+				if isSuspend {
+					ev := derivedEvent(deviceID, "suspend_resumed", at)
+					ev.Cause = CauseSuspend
+					ev.Confidence = ConfidenceProbable
+					derived = append(derived, ev)
+				}
+				recovering = true
+				beats = 1
+			} else if recovering {
+				if curr.IngestedAt.Sub(prev.IngestedAt) <= th.LateAfter {
+					beats++
+				} else {
+					beats = 1
+				}
+				if beats >= 2 {
+					ev := derivedEvent(deviceID, "contact_recovered", at)
+					ev.Data["segment_cause"] = segCause
+					ev.Data["segment_confidence"] = segConfidence
+					derived = append(derived, ev)
+					recovering = false
+					beats = 0
+				}
+			}
+		}
+		p := curr
+		prev = &p
+	}
+	for _, w := range windows {
+		if inWindow(w.StartsAt, from, to) {
+			ev := derivedEvent(deviceID, "maintenance_started", w.StartsAt)
+			ev.Data["window_id"] = w.ID
+			ev.Data["ends_at"] = w.EndsAt.UTC().Format(time.RFC3339Nano)
+			ev.Data["reason"] = w.Reason
+			derived = append(derived, ev)
+		}
+		if inWindow(w.EndsAt, from, to) {
+			ev := derivedEvent(deviceID, "maintenance_ended", w.EndsAt)
+			ev.Data["window_id"] = w.ID
+			ev.Data["starts_at"] = w.StartsAt.UTC().Format(time.RFC3339Nano)
+			derived = append(derived, ev)
+		}
+	}
+	if dev.RevokedAt != nil && inWindow(*dev.RevokedAt, from, to) {
+		derived = append(derived, derivedEvent(deviceID, "device_revoked", *dev.RevokedAt))
+	}
+	stored, err := s.ListStoredEvents(deviceID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	all := append(derived, stored...)
+	sort.SliceStable(all, func(i, j int) bool {
+		if !all[i].At.Equal(all[j].At) {
+			return all[i].At.Before(all[j].At)
+		}
+		oi, oj := timelineTypeOrder[all[i].Type], timelineTypeOrder[all[j].Type]
+		if oi != oj {
+			return oi < oj
+		}
+		return all[i].ID < all[j].ID
+	})
+	limit, offset = clampPaging(limit, offset)
+	if offset > len(all) {
+		return nil, nil
+	}
+	all = all[offset:]
+	if limit < len(all) {
+		all = all[:limit]
+	}
+	return all, nil
+}
