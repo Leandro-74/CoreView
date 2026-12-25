@@ -25,3 +25,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   anti-noise transitions, and a notification outbox (#10).
 - Notification channels (Telegram, SMTP relay, webhook) with
   HMAC/SSRF-guarded webhooks, retry backoff, and channel health (#11).
+- Scheduled daily/weekly reports and external dead-man switch (#12).

@@ -26,11 +26,11 @@ Implemented in the base:
 - Store reports in a single SQLite file (WAL mode).
 - Revoke a device instantly from the admin API.
 - Evaluate alert rules, track incidents (ack/snooze/silence), and deliver notifications via Telegram, SMTP relay, or webhook.
+- Generate daily digests and weekly summaries, and ping an optional external dead-man watchdog.
 
 Still planned:
 
 - Graphical web dashboard.
-- Scheduled reports by email and Telegram.
 - Android agent.
 - App/service installers for the agent.
 
@@ -113,6 +113,15 @@ export COREVIEW_WEBHOOK_SECRET=...
 ```
 
 SMTP is client-only to your external relay (STARTTLS expected). Webhooks carry an HMAC signature and a stable event ID, and private/loopback targets are blocked unless `COREVIEW_WEBHOOK_ALLOW_PRIVATE=1` for a trusted LAN receiver. Delivery retries with backoff; check health at `GET /api/v1/notify/channels` or probe a channel with `POST /api/v1/notify/channels/{type}/test`.
+
+### Reports and dead-man switch
+
+Enable scheduled reports with `PUT /api/v1/admin/report-settings` (`enabled`, IANA `timezone`, `daily_hour`, `weekly_weekday` 1=Mon..7=Sun, `weekly_hour`). Due digests are queued through the same outbox/channels as HTML+text; maintenance-suppressed incidents are excluded. For the external dead-man watchdog set (env only; the URL holds a secret token and is never logged):
+
+```bash
+export COREVIEW_DEADMAN_URL=https://hc-ping.example/<token>
+export COREVIEW_DEADMAN_INTERVAL_MINUTES=60
+```
 
 ### Options
 

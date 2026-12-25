@@ -26,11 +26,11 @@ Implementado na base:
 - Guardar os relatórios em um único arquivo SQLite (modo WAL).
 - Revogar um dispositivo na hora pela API de administração.
 - Avaliar regras de alerta, acompanhar incidentes (ack/snooze/silence) e entregar notificações via Telegram, relay SMTP ou webhook.
+- Gerar resumos diários e semanais, e pingar um dead-man switch externo opcional.
 
 Ainda planejados:
 
 - Painel gráfico web.
-- Relatórios agendados por email e Telegram.
 - Agente Android.
 - Instaladores de aplicativo/serviço para o agente.
 
@@ -113,6 +113,15 @@ export COREVIEW_WEBHOOK_SECRET=...
 ```
 
 SMTP é apenas cliente para o seu relay externo (STARTTLS esperado). Webhooks carregam assinatura HMAC e um ID de evento estável, e destinos privados/loopback são bloqueados, salvo `COREVIEW_WEBHOOK_ALLOW_PRIVATE=1` para um receptor confiável na LAN. A entrega tenta novamente com backoff; veja a saúde em `GET /api/v1/notify/channels` ou teste um canal com `POST /api/v1/notify/channels/{type}/test`.
+
+### Relatórios e dead-man switch
+
+Ative os relatórios agendados com `PUT /api/v1/admin/report-settings` (`enabled`, `timezone` IANA, `daily_hour`, `weekly_weekday` 1=seg..7=dom, `weekly_hour`). Resumos vencidos entram na mesma caixa de saída/canais como HTML+texto; incidentes suprimidos por manutenção são excluídos. Para o watchdog externo dead-man, defina (somente env; a URL guarda um token secreto e nunca vai para logs):
+
+```bash
+export COREVIEW_DEADMAN_URL=https://hc-ping.example/<token>
+export COREVIEW_DEADMAN_INTERVAL_MINUTES=60
+```
 
 ### Opções
 
