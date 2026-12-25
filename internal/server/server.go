@@ -122,6 +122,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("POST /api/v1/notify/channels/{type}/test", s.adminOnly(http.HandlerFunc(s.handleTestNotifyChannel)))
 	s.mux.Handle("GET /api/v1/admin/report-settings", s.adminOnly(http.HandlerFunc(s.handleGetReportSettings)))
 	s.mux.Handle("PUT /api/v1/admin/report-settings", s.adminOnly(http.HandlerFunc(s.handlePutReportSettings)))
+	s.mux.HandleFunc("GET /api/v1/auth/status", s.handleAuthStatus)
 	s.mux.HandleFunc("POST /api/v1/auth/setup", s.handleSetup)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)

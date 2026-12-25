@@ -265,3 +265,38 @@ func TestAuthAgentsUnaffected(t *testing.T) {
 		t.Fatalf("bearer read API status=%d list=%+v", status, list)
 	}
 }
+
+func TestAuthStatus(t *testing.T) {
+	now := time.Now().UTC()
+	_, ts, _ := setupWithClock(t, func() time.Time { return now })
+
+	resp := authDo(t, ts, http.MethodGet, "/api/v1/auth/status", nil, nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status before setup = %d, want 200", resp.StatusCode)
+	}
+	var body map[string]bool
+	_ = json.Unmarshal([]byte(readClose(t, resp)), &body)
+	if !body["setup_required"] {
+		t.Fatalf("setup_required before setup = %+v, want true", body)
+	}
+
+	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"operator","password":"password-long-enough-1"}`), nil, nil)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup = %d, want 201", resp.StatusCode)
+	}
+	cookie := sessionCookie(t, resp)
+	resp.Body.Close()
+
+	for _, cookies := range [][]*http.Cookie{nil, {cookie}} {
+		resp = authDo(t, ts, http.MethodGet, "/api/v1/auth/status", nil, cookies, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status after setup = %d, want 200", resp.StatusCode)
+		}
+		var after map[string]bool
+		_ = json.Unmarshal([]byte(readClose(t, resp)), &after)
+		if after["setup_required"] {
+			t.Fatalf("setup_required after setup = %+v, want false", after)
+		}
+	}
+}

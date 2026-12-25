@@ -206,6 +206,20 @@ type credentialsRequest struct {
 	Password string `json:"password"`
 }
 
+func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
+	if !s.limiter.allow("auth-status:"+remoteIP(r), adminRatePerMinute, time.Minute) {
+		writeError(w, http.StatusTooManyRequests, "rate limited")
+		return
+	}
+	n, err := s.cfg.Store.CountUsers()
+	if err != nil {
+		s.cfg.Logger.Error("auth status count users failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"setup_required": n == 0})
+}
+
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	var req credentialsRequest
 	if !decodeStrict(w, r, &req, 4*1024) {
