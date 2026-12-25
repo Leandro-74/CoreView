@@ -6,7 +6,9 @@ Base implementation exists for testing: a Go server API (enrollment,
 signed ingest, settings, revocation) and a Linux/Windows agent, with no
 graphical interface yet. macOS and iOS are out of scope (maintainer
 decision); Android is a later phase. Formal ADRs for D1–D7 are still
-pending. The current system for this session is Arch Linux.
+pending. The project is published at
+https://github.com/Leandro-74/CoreView (public, `main` pushed). The
+current system for this session is Arch Linux.
 
 ## Verification
 
@@ -56,14 +58,13 @@ setup is pending before it can be used for integration tests.
 
 ## Next steps
 
-- Create the GitHub remote (owner, visibility, and license to be decided
-  by the user), then open the first issues for the research synthesis and
-  the stack/transport ADRs. Issue numbers do not exist yet.
-- Resolve open decisions D1–D7 in `docs/ARCHITECTURE.md` via ADRs,
-  starting with transport (D1), stack (D2), and enrollment (D3); run the
-  prototype spikes listed in `docs/RESEARCH.md` before fixing exact
-  numbers (timers, thresholds, footprint).
-- Decide the project license before accepting outside contributions.
+- Work the initial backlog on GitHub: #1 ADRs for transport/stack/
+  enrollment/storage, #2 Windows agent verification, #3 alerts and
+  scheduled reports, #4 web dashboard GUI, #5 license decision.
+- Resolve open decisions D1–D7 in `docs/ARCHITECTURE.md` via ADRs
+  (tracked in #1); run the prototype spikes listed in
+  `docs/RESEARCH.md` before fixing exact numbers (timers, thresholds,
+  footprint).
 - Write the first ADRs (transport/stack/enrollment), then
   alerts/notifications, then hand the GUI to the dedicated interface
   work. Fix the Windows notebook SSH setup and run the Windows agent
@@ -71,8 +72,7 @@ setup is pending before it can be used for integration tests.
 
 ## Blockers
 
-- No GitHub remote: issues, pushes, and CI are not possible yet.
-- License not chosen.
+- License not chosen (tracked in #5).
 - Windows notebook SSH service/firewall check pending (the SSH banner
   timed out despite the device being online in Tailscale).
 - Windows support is a stated target with no verification record.
