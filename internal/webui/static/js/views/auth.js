@@ -1,0 +1,155 @@
+import { api, ApiError } from "../api.js";
+import { esc } from "../format.js";
+import { getLang, setLang, t } from "../i18n.js";
+import { icon } from "../icons.js";
+
+const USERNAME_RE = /^[a-z0-9_.\-]{3,64}$/;
+
+export function renderAuthView(container, { setupRequired, onAuthenticated }) {
+  const prefs = window.CoreViewTheme.getPrefs();
+  const lang = getLang();
+
+  const themeIcon = prefs.theme === "dark" ? "moon" : prefs.theme === "light" ? "sun" : "monitor";
+  const themeLabel = t(`appearance.${prefs.theme}`);
+
+  container.innerHTML = `
+    <div class="auth-page">
+      <div class="auth-topbar">
+        <div class="brand-lockup">
+          <span class="brand-mark brand-mark-sm">${icon("brand")}</span>
+          <span>CoreView</span>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="auth-theme-btn" title="${esc(t("appearance.theme"))}">
+            ${icon(themeIcon, "icon-sm")}
+            <span>${esc(themeLabel)}</span>
+          </button>
+          <div class="segmented" role="group" aria-label="${esc(t("appearance.language"))}">
+            <button type="button" class="segmented-btn ${lang === "en" ? "is-active" : ""}" data-auth-lang="en">EN</button>
+            <button type="button" class="segmented-btn ${lang === "pt-BR" ? "is-active" : ""}" data-auth-lang="pt-BR">PT-BR</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="auth-center">
+        <div class="panel auth-card">
+          <div class="auth-brand">
+            <span class="brand-mark">${icon("brand")}</span>
+            <div>
+              <h1 class="auth-title">${esc(setupRequired ? t("auth.setup_title") : t("auth.login_title"))}</h1>
+              <p class="auth-sub">${esc(setupRequired ? t("auth.setup_sub") : t("auth.login_sub"))}</p>
+            </div>
+          </div>
+
+          <form class="auth-form" id="auth-form" novalidate>
+            <div class="field">
+              <label class="field-label" for="auth-username">${esc(t("auth.username"))}</label>
+              <input class="input" id="auth-username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+              ${setupRequired ? `<span class="field-hint">${esc(t("auth.username_hint"))}</span>` : ""}
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="auth-password">${esc(t("auth.password"))}</label>
+              <input class="input" id="auth-password" name="password" type="password" autocomplete="${setupRequired ? "new-password" : "current-password"}" required>
+              ${setupRequired ? `
+                <div class="pw-meter" aria-hidden="true"><div class="pw-meter-fill" id="auth-pw-fill"></div></div>
+                <span class="field-hint" id="auth-pw-hint">${esc(t("auth.password_hint", { count: 0 }))}</span>
+              ` : ""}
+            </div>
+
+            ${setupRequired ? `
+              <div class="field">
+                <label class="field-label" for="auth-confirm">${esc(t("auth.confirm_password"))}</label>
+                <input class="input" id="auth-confirm" name="confirm" type="password" autocomplete="new-password" required>
+              </div>
+            ` : ""}
+
+            <div class="field-error" id="auth-error" role="alert"></div>
+
+            <button type="submit" class="btn btn-primary" id="auth-submit">
+              ${esc(setupRequired ? t("auth.setup_submit") : t("auth.login_submit"))}
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  `;
+
+  container.querySelector("#auth-theme-btn")?.addEventListener("click", () => {
+    const order = ["system", "light", "dark"];
+    const cur = window.CoreViewTheme.getPrefs();
+    const next = order[(order.indexOf(cur.theme) + 1) % order.length];
+    window.CoreViewTheme.apply({ ...cur, theme: next });
+    renderAuthView(container, { setupRequired, onAuthenticated });
+  });
+
+  container.querySelectorAll("[data-auth-lang]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setLang(btn.dataset.authLang);
+      renderAuthView(container, { setupRequired, onAuthenticated });
+    });
+  });
+
+  const pwInput = container.querySelector("#auth-password");
+  const pwFill = container.querySelector("#auth-pw-fill");
+  const pwHint = container.querySelector("#auth-pw-hint");
+  if (setupRequired && pwInput && pwFill && pwHint) {
+    pwInput.addEventListener("input", () => {
+      const len = [...pwInput.value].length;
+      const pct = Math.min(100, Math.round((len / 15) * 100));
+      pwFill.style.width = `${pct}%`;
+      pwFill.classList.toggle("is-ok", len >= 15);
+      pwHint.textContent = t("auth.password_hint", { count: len });
+    });
+  }
+
+  const form = container.querySelector("#auth-form");
+  const errEl = container.querySelector("#auth-error");
+  const submitBtn = container.querySelector("#auth-submit");
+
+  form?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errEl.textContent = "";
+    const username = container.querySelector("#auth-username").value.trim().toLowerCase();
+    const password = pwInput.value;
+
+    if (setupRequired) {
+      if (!USERNAME_RE.test(username)) {
+        errEl.textContent = t("auth.err_username");
+        return;
+      }
+      if ([...password].length < 15) {
+        errEl.textContent = t("auth.err_password_len");
+        return;
+      }
+      const confirm = container.querySelector("#auth-confirm").value;
+      if (password !== confirm) {
+        errEl.textContent = t("auth.err_password_match");
+        return;
+      }
+    } else if (!username || !password) {
+      errEl.textContent = t("auth.err_invalid");
+      return;
+    }
+
+    submitBtn.disabled = true;
+    try {
+      const res = setupRequired
+        ? await api.setup(username, password)
+        : await api.login(username, password);
+      onAuthenticated({ username: res.username, via: "session" });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 429) {
+        errEl.textContent = t("auth.err_rate_limit");
+      } else if (err instanceof ApiError && err.status === 409) {
+        onAuthenticated(null, { reloadStatus: true });
+      } else if (err instanceof ApiError && err.status === 401) {
+        errEl.textContent = t("auth.err_invalid");
+      } else {
+        errEl.textContent = err.message || t("common.unknown_error");
+      }
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+}
