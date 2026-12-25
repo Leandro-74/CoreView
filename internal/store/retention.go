@@ -195,3 +195,80 @@ func (s *Store) Rollups(deviceID string, bucketSeconds int, from, to time.Time) 
 	}
 	return out, rows.Err()
 }
+
+// RetentionStats summarizes one RunRetention pass.
+type RetentionStats struct {
+	WindowFrom       time.Time
+	WindowTo         time.Time
+	RawDeleted       int64
+	Rollup5mDeleted  int64
+	Rollup1hDeleted  int64
+}
+
+// RunRetention recomputes rollups over the retained raw window
+// ([now-RawRetention, now], 5-minute aligned) and then purges each
+// tier past its window, in one transaction. Late samples are
+// honored while their raw row survives; after raw purge the
+// already-computed buckets stand. Caller cadence is hourly (see
+// cmd/coreview); tests pass a fake now for determinism.
+func (s *Store) RunRetention(now time.Time) (RetentionStats, error) {
+	now = now.UTC()
+	winStart, winEnd := alignedWindow(now.Add(-RawRetention), now, bucket5mSeconds)
+	stats := RetentionStats{
+		WindowFrom: time.Unix(winStart, 0).UTC(),
+		WindowTo:   time.Unix(winEnd, 0).UTC(),
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return stats, err
+	}
+	defer tx.Rollback()
+
+	// Preserve last-seen before raw purge can erase it (deviceSelect
+	// coalesces the archived column with any surviving raw rows).
+	if _, err := tx.Exec(`
+		UPDATE devices
+		SET last_seen_at = (SELECT MAX(r.ingested_at) FROM reports r
+		                    WHERE r.device_id = devices.id)
+		WHERE EXISTS (SELECT 1 FROM reports r WHERE r.device_id = devices.id)`); err != nil {
+		return stats, fmt.Errorf("preserve last-seen: %w", err)
+	}
+	if err := recompute5m(tx, stats.WindowFrom, stats.WindowTo); err != nil {
+		return stats, err
+	}
+	if err := recompute1h(tx, stats.WindowFrom, stats.WindowTo); err != nil {
+		return stats, err
+	}
+	deleted, err := purgeOlder(tx, `DELETE FROM reports WHERE `+ingestedUnix+` < ?`, now.Add(-RawRetention).Unix())
+	if err != nil {
+		return stats, err
+	}
+	stats.RawDeleted = deleted
+	deleted, err = purgeOlder(tx,
+		`DELETE FROM metric_rollups WHERE bucket_seconds = 300 AND bucket_start < ?`,
+		now.Add(-Rollup5mRetention).Unix())
+	if err != nil {
+		return stats, err
+	}
+	stats.Rollup5mDeleted = deleted
+	deleted, err = purgeOlder(tx,
+		`DELETE FROM metric_rollups WHERE bucket_seconds = 3600 AND bucket_start < ?`,
+		now.Add(-Rollup1hRetention).Unix())
+	if err != nil {
+		return stats, err
+	}
+	stats.Rollup1hDeleted = deleted
+	if err := tx.Commit(); err != nil {
+		return stats, err
+	}
+	return stats, nil
+}
+
+func purgeOlder(ex execer, query string, beforeUnix int64) (int64, error) {
+	res, err := ex.Exec(query, beforeUnix)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}

@@ -140,3 +140,62 @@ func TestRollupRangeCorrectAndLateSample(t *testing.T) {
 		t.Fatalf("idempotent rerun rows %d -> %d", len(rows), len(again))
 	}
 }
+
+func TestRunRetentionPurgesRawAndKeepsRollupsAndLastSeen(t *testing.T) {
+	s := openTemp(t)
+	dev := enrollTestDevice(t, s, "code-retention", "srv")
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	old := now.Add(-3 * 24 * time.Hour)
+	recent := now.Add(-time.Hour)
+	insertCPUReport(t, s, dev.ID, 1, old, 10)
+	insertCPUReport(t, s, dev.ID, 2, recent, 20)
+
+	stats, err := s.RunRetention(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.RawDeleted != 0 {
+		t.Fatalf("first run raw deleted = %d, want 0", stats.RawDeleted)
+	}
+	rows, _ := s.Rollups(dev.ID, bucket5mSeconds, old.Add(-time.Hour), now)
+	findRollup(t, rows, old.Truncate(300*time.Second), "cpu_percent")
+
+	// Advance 8 days: both raw rows expire, buckets stand, and
+	// last-seen survives full raw expiry via the archived column.
+	later := now.Add(8 * 24 * time.Hour)
+	stats, err = s.RunRetention(later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.RawDeleted != 2 {
+		t.Fatalf("second run raw deleted = %d, want 2", stats.RawDeleted)
+	}
+	rows, _ = s.Rollups(dev.ID, bucket5mSeconds, old.Add(-time.Hour), now)
+	findRollup(t, rows, old.Truncate(300*time.Second), "cpu_percent")
+	got, err := s.GetDevice(dev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LastSeenAt == nil || !got.LastSeenAt.Equal(recent) {
+		t.Fatalf("last_seen_at after purge = %v, want %v", got.LastSeenAt, recent)
+	}
+	if _, err := s.LatestReport(dev.ID); err != ErrNotFound {
+		t.Fatalf("latest after purge err = %v, want ErrNotFound", err)
+	}
+
+	// Advance past the 5-minute window: 5m tier purges, hourly stays.
+	far := now.Add(100 * 24 * time.Hour)
+	stats, err = s.RunRetention(far)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Rollup5mDeleted == 0 {
+		t.Fatal("5m rollups not purged past 90d window")
+	}
+	rows, _ = s.Rollups(dev.ID, bucket5mSeconds, old.Add(-time.Hour), now)
+	if len(rows) != 0 {
+		t.Fatalf("5m rows after purge = %+v", rows)
+	}
+	hourly, _ := s.Rollups(dev.ID, bucket1hSeconds, old.Add(-time.Hour), now)
+	findRollup(t, hourly, old.Truncate(time.Hour), "cpu_percent")
+}
