@@ -26,6 +26,7 @@ const (
 	NotifyFired          = "fired"
 	NotifyRepeat         = "repeat"
 	NotifyResolved       = "resolved"
+	NotifyReport         = "report"
 	OutboxPending        = "pending"
 	OutboxSent           = "sent"
 	DefaultRepeatSeconds = 14400
@@ -630,6 +631,29 @@ func (s *Store) MarkNotificationSent(id string, at time.Time) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// IncidentsBetween returns incidents first seen in [from, to),
+// ordered by first_seen_at. Used by report builders (#12).
+func (s *Store) IncidentsBetween(from, to time.Time) ([]Incident, error) {
+	rows, err := s.db.Query(`
+		SELECT `+incidentColumns+` FROM incidents
+		WHERE CAST(strftime('%s', substr(first_seen_at, 1, 19)) AS INTEGER) >= ?
+		  AND CAST(strftime('%s', substr(first_seen_at, 1, 19)) AS INTEGER) < ?
+		ORDER BY first_seen_at, id`, from.Unix(), to.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Incident
+	for rows.Next() {
+		inc, err := scanIncident(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, inc)
+	}
+	return out, rows.Err()
 }
 
 // MarkNotificationFailed records an attempt and schedules the next

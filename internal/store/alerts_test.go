@@ -138,3 +138,34 @@ func TestOutboxEnqueueListMark(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSettingsAndIncidentsBetween(t *testing.T) {
+	s := openTemp(t)
+	if _, ok, err := s.GetSetting("reports_enabled"); err != nil || ok {
+		t.Fatalf("unset setting ok=%v err=%v", ok, err)
+	}
+	if err := s.SetSetting("reports_enabled", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSetting("reports_enabled", "0"); err != nil {
+		t.Fatal(err)
+	}
+	v, ok, _ := s.GetSetting("reports_enabled")
+	if !ok || v != "0" {
+		t.Fatalf("setting = %q ok=%v, want upserted 0", v, ok)
+	}
+	dev := enrollTestDevice(t, s, "code-between", "srv")
+	base := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	for i, at := range []time.Time{base.Add(-time.Hour), base, base.Add(time.Hour)} {
+		if _, err := s.CreateIncident(Incident{
+			Fingerprint: string(rune('a'+i)) + "|" + dev.ID,
+			RuleName:    "r", DeviceID: dev.ID, Dimension: "contact",
+			Severity: SeverityWarning, State: IncidentFiring, FirstSeenAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := s.IncidentsBetween(base, base.Add(2*time.Hour))
+	if err != nil || len(list) != 2 {
+		t.Fatalf("between = %+v, %v, want 2 in [from,to)", list, err)
+	}
+}
