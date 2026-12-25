@@ -25,12 +25,12 @@ Implemented in the base:
 - Report every 1 second by default; the interval is a server setting the agent honors.
 - Store reports in a single SQLite file (WAL mode).
 - Revoke a device instantly from the admin API.
-- Evaluate alert rules, track incidents (ack/snooze/silence), and queue notifications in an outbox for delivery channels.
+- Evaluate alert rules, track incidents (ack/snooze/silence), and deliver notifications via Telegram, SMTP relay, or webhook.
 
 Still planned:
 
 - Graphical web dashboard.
-- Alert delivery channels (email, Telegram, webhook) and scheduled reports.
+- Scheduled reports by email and Telegram.
 - Android agent.
 - App/service installers for the agent.
 
@@ -97,6 +97,22 @@ All endpoints below require the admin token and expose derived state (see `docs/
 - `GET /api/v1/devices/{id}` — device state plus latest report
 - `GET /api/v1/devices/{id}/reports` — raw report history (`since`, `until`, `order`, `limit`, `offset`)
 - `GET /api/v1/devices/{id}/timeline` — derived and stored timeline events
+
+### Notifications
+
+Channels are configured only by environment variables (secrets never enter the database or logs; see `.env.example` for the full list):
+
+```bash
+export COREVIEW_TELEGRAM_BOT_TOKEN=...
+export COREVIEW_TELEGRAM_CHAT_ID=...
+export COREVIEW_SMTP_HOST=smtp.example.com
+export COREVIEW_SMTP_FROM=coreview@example.com
+export COREVIEW_SMTP_TO=ops@example.com
+export COREVIEW_WEBHOOK_URL=https://hooks.example.com/coreview
+export COREVIEW_WEBHOOK_SECRET=...
+```
+
+SMTP is client-only to your external relay (STARTTLS expected). Webhooks carry an HMAC signature and a stable event ID, and private/loopback targets are blocked unless `COREVIEW_WEBHOOK_ALLOW_PRIVATE=1` for a trusted LAN receiver. Delivery retries with backoff; check health at `GET /api/v1/notify/channels` or probe a channel with `POST /api/v1/notify/channels/{type}/test`.
 
 ### Options
 

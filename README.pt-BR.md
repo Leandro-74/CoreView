@@ -25,12 +25,12 @@ Implementado na base:
 - Reportar a cada 1 segundo por padrão; o intervalo é uma configuração do servidor que o agente obedece.
 - Guardar os relatórios em um único arquivo SQLite (modo WAL).
 - Revogar um dispositivo na hora pela API de administração.
-- Avaliar regras de alerta, acompanhar incidentes (ack/snooze/silence) e enfileirar notificações em uma caixa de saída para canais de entrega.
+- Avaliar regras de alerta, acompanhar incidentes (ack/snooze/silence) e entregar notificações via Telegram, relay SMTP ou webhook.
 
 Ainda planejados:
 
 - Painel gráfico web.
-- Canais de entrega de alertas (email, Telegram, webhook) e relatórios agendados.
+- Relatórios agendados por email e Telegram.
 - Agente Android.
 - Instaladores de aplicativo/serviço para o agente.
 
@@ -97,6 +97,22 @@ Todos os endpoints abaixo exigem o token de administrador e expõem o estado der
 - `GET /api/v1/devices/{id}` — estado do dispositivo mais o relatório mais recente
 - `GET /api/v1/devices/{id}/reports` — histórico bruto de relatórios (`since`, `until`, `order`, `limit`, `offset`)
 - `GET /api/v1/devices/{id}/timeline` — eventos de linha do tempo derivados e gravados
+
+### Notificações
+
+Os canais são configurados somente por variáveis de ambiente (segredos nunca entram no banco nem em logs; veja `.env.example` para a lista completa):
+
+```bash
+export COREVIEW_TELEGRAM_BOT_TOKEN=...
+export COREVIEW_TELEGRAM_CHAT_ID=...
+export COREVIEW_SMTP_HOST=smtp.example.com
+export COREVIEW_SMTP_FROM=coreview@example.com
+export COREVIEW_SMTP_TO=ops@example.com
+export COREVIEW_WEBHOOK_URL=https://hooks.example.com/coreview
+export COREVIEW_WEBHOOK_SECRET=...
+```
+
+SMTP é apenas cliente para o seu relay externo (STARTTLS esperado). Webhooks carregam assinatura HMAC e um ID de evento estável, e destinos privados/loopback são bloqueados, salvo `COREVIEW_WEBHOOK_ALLOW_PRIVATE=1` para um receptor confiável na LAN. A entrega tenta novamente com backoff; veja a saúde em `GET /api/v1/notify/channels` ou teste um canal com `POST /api/v1/notify/channels/{type}/test`.
 
 ### Opções
 
