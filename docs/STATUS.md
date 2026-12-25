@@ -58,9 +58,12 @@ setup is pending before it can be used for integration tests.
 
 ## Next steps
 
-- Work the initial backlog on GitHub: #1 ADRs for transport/stack/
-  enrollment/storage, #2 Windows agent verification, #3 alerts and
-  scheduled reports, #4 web dashboard GUI, #5 license decision.
+- Work the roadmap parts (see `docs/ROADMAP.md` for dependencies and
+  file ownership): P0 ADRs #1 and license #5 first; contract #6, then
+  retention #7 and state/events #8; alerts engine #10 → channels #11
+  and reports #12 (#3 is the umbrella); dashboard auth #13 → GUI #4;
+  agent service install #9 and Windows verification #2 in parallel;
+  release packaging #14; Android #15 as a later phase.
 - Resolve open decisions D1–D7 in `docs/ARCHITECTURE.md` via ADRs
   (tracked in #1); run the prototype spikes listed in
   `docs/RESEARCH.md` before fixing exact numbers (timers, thresholds,
