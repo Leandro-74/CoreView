@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"coreview/internal/notify"
 	"coreview/internal/protocol"
 	"coreview/internal/store"
 )
@@ -55,6 +56,9 @@ type Config struct {
 	// restart grace in contact derivation (CONTRACT.md). Zero
 	// disables the grace (tests, embedded use).
 	BootTime time.Time
+	// NotifyChannels are the configured delivery transports (#11).
+	// Nil means no channels: outbox rows stay pending.
+	NotifyChannels []notify.Channel
 }
 
 type Server struct {
@@ -62,6 +66,7 @@ type Server struct {
 	adminTokenHash [32]byte
 	limiter        *limiter
 	mux            *http.ServeMux
+	notifyChannels []notify.Channel
 }
 
 func New(cfg Config) (*Server, error) {
@@ -83,7 +88,7 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	s := &Server{cfg: cfg, limiter: newLimiter(cfg.Now)}
+	s := &Server{cfg: cfg, limiter: newLimiter(cfg.Now), notifyChannels: cfg.NotifyChannels}
 	s.adminTokenHash = sha256.Sum256([]byte(cfg.AdminToken))
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
@@ -107,6 +112,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("POST /api/v1/incidents/{id}/ack", s.adminOnly(http.HandlerFunc(s.handleAckIncident)))
 	s.mux.Handle("POST /api/v1/incidents/{id}/snooze", s.adminOnly(http.HandlerFunc(s.handleSnoozeIncident)))
 	s.mux.Handle("POST /api/v1/incidents/{id}/silence", s.adminOnly(http.HandlerFunc(s.handleSilenceIncident)))
+	s.mux.Handle("GET /api/v1/notify/channels", s.adminOnly(http.HandlerFunc(s.handleListNotifyChannels)))
+	s.mux.Handle("POST /api/v1/notify/channels/{type}/test", s.adminOnly(http.HandlerFunc(s.handleTestNotifyChannel)))
 	return s, nil
 }
 
