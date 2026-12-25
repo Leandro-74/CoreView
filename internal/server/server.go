@@ -114,6 +114,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("POST /api/v1/incidents/{id}/silence", s.adminOnly(http.HandlerFunc(s.handleSilenceIncident)))
 	s.mux.Handle("GET /api/v1/notify/channels", s.adminOnly(http.HandlerFunc(s.handleListNotifyChannels)))
 	s.mux.Handle("POST /api/v1/notify/channels/{type}/test", s.adminOnly(http.HandlerFunc(s.handleTestNotifyChannel)))
+	s.mux.Handle("GET /api/v1/admin/report-settings", s.adminOnly(http.HandlerFunc(s.handleGetReportSettings)))
+	s.mux.Handle("PUT /api/v1/admin/report-settings", s.adminOnly(http.HandlerFunc(s.handlePutReportSettings)))
 	return s, nil
 }
 
