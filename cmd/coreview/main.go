@@ -156,7 +156,12 @@ func serve(args []string) error {
 		Store: st, BootTime: bootTime, Logger: logger,
 		DeadmanURL: deadmanURL, DeadmanInterval: time.Duration(deadmanMinutes) * time.Minute,
 	}
-	srv, err := server.New(server.Config{Store: st, AdminToken: adminToken, Logger: logger, BootTime: bootTime, NotifyChannels: channels})
+	srv, err := server.New(server.Config{
+		Store: st, AdminToken: adminToken, Logger: logger, BootTime: bootTime,
+		NotifyChannels:      channels,
+		CookieSecure:        os.Getenv("COREVIEW_COOKIE_SECURE") == "1",
+		TrustForwardedProto: os.Getenv("COREVIEW_TRUST_FORWARDED_PROTO") == "1",
+	})
 	if err != nil {
 		return err
 	}
