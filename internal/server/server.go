@@ -16,7 +16,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -59,6 +58,12 @@ type Config struct {
 	// NotifyChannels are the configured delivery transports (#11).
 	// Nil means no channels: outbox rows stay pending.
 	NotifyChannels []notify.Channel
+	// CookieSecure forces the Secure flag on session cookies even
+	// on plain HTTP (trusted LAN operators may opt in).
+	CookieSecure bool
+	// TrustForwardedProto honors X-Forwarded-Proto: https for the
+	// Secure flag. Enable only behind your own TLS proxy (#13).
+	TrustForwardedProto bool
 }
 
 type Server struct {
@@ -67,6 +72,7 @@ type Server struct {
 	limiter        *limiter
 	mux            *http.ServeMux
 	notifyChannels []notify.Channel
+	dummyHash      string
 }
 
 func New(cfg Config) (*Server, error) {
@@ -88,7 +94,7 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	s := &Server{cfg: cfg, limiter: newLimiter(cfg.Now), notifyChannels: cfg.NotifyChannels}
+	s := &Server{cfg: cfg, limiter: newLimiter(cfg.Now), notifyChannels: cfg.NotifyChannels, dummyHash: dummyPasswordHash()}
 	s.adminTokenHash = sha256.Sum256([]byte(cfg.AdminToken))
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
@@ -116,6 +122,11 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("POST /api/v1/notify/channels/{type}/test", s.adminOnly(http.HandlerFunc(s.handleTestNotifyChannel)))
 	s.mux.Handle("GET /api/v1/admin/report-settings", s.adminOnly(http.HandlerFunc(s.handleGetReportSettings)))
 	s.mux.Handle("PUT /api/v1/admin/report-settings", s.adminOnly(http.HandlerFunc(s.handlePutReportSettings)))
+	s.mux.HandleFunc("POST /api/v1/auth/setup", s.handleSetup)
+	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+	s.mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)
+	s.mux.HandleFunc("POST /api/v1/auth/password", s.handlePasswordChange)
 	return s, nil
 }
 
@@ -148,20 +159,32 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// adminOnly accepts either the bearer service token (scripts/API)
+// or a browser session cookie (#13). Session-authenticated
+// mutations additionally require X-CoreView-Request: 1 as a CSRF
+// defense-in-depth header (bearer requests are exempt: they are
+// not ambient browser credentials).
 func (s *Server) adminOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.limiter.allow("admin:"+remoteIP(r), adminRatePerMinute, time.Minute) {
 			writeError(w, http.StatusTooManyRequests, "rate limited")
 			return
 		}
-		token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-		sum := sha256.Sum256([]byte(token))
-		if token == "" || subtle.ConstantTimeCompare(sum[:], s.adminTokenHash[:]) != 1 {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeError(w, http.StatusUnauthorized, "unauthorized")
+		if s.bearerValid(r) {
+			next.ServeHTTP(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		if _, ok := s.sessionPrincipal(r); ok {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead &&
+				r.Header.Get("X-CoreView-Request") != "1" {
+				writeError(w, http.StatusForbidden, "forbidden")
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		writeError(w, http.StatusUnauthorized, "unauthorized")
 	})
 }
 
