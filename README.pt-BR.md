@@ -25,11 +25,12 @@ Implementado na base:
 - Reportar a cada 1 segundo por padrão; o intervalo é uma configuração do servidor que o agente obedece.
 - Guardar os relatórios em um único arquivo SQLite (modo WAL).
 - Revogar um dispositivo na hora pela API de administração.
+- Avaliar regras de alerta, acompanhar incidentes (ack/snooze/silence) e enfileirar notificações em uma caixa de saída para canais de entrega.
 
 Ainda planejados:
 
 - Painel gráfico web.
-- Alertas e relatórios agendados por email e Telegram.
+- Canais de entrega de alertas (email, Telegram, webhook) e relatórios agendados.
 - Agente Android.
 - Instaladores de aplicativo/serviço para o agente.
 

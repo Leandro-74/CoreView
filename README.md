@@ -25,11 +25,12 @@ Implemented in the base:
 - Report every 1 second by default; the interval is a server setting the agent honors.
 - Store reports in a single SQLite file (WAL mode).
 - Revoke a device instantly from the admin API.
+- Evaluate alert rules, track incidents (ack/snooze/silence), and queue notifications in an outbox for delivery channels.
 
 Still planned:
 
 - Graphical web dashboard.
-- Alerts and scheduled reports by email and Telegram.
+- Alert delivery channels (email, Telegram, webhook) and scheduled reports.
 - Android agent.
 - App/service installers for the agent.
 

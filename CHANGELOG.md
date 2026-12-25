@@ -21,3 +21,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `restore` commands for the server database (#7).
 - Contact-state derivation, timeline events, fleet-outage
   correlation, and the frozen read API endpoints (#8).
+- Alert rules engine with incident store (ack/snooze/silence),
+  anti-noise transitions, and a notification outbox (#10).
