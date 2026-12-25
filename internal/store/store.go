@@ -241,6 +241,26 @@ func (s *Store) migrate() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_outbox_pending
 			ON notification_outbox(status, next_attempt_at, created_at)`,
+		// #11: per-channel delivery tracking and channel health.
+		// One outbox row fans out to many channels; deliveries
+		// remember which channels already succeeded so retries
+		// never duplicate a successful send after restart.
+		`CREATE TABLE IF NOT EXISTS outbox_deliveries (
+			outbox_id TEXT NOT NULL REFERENCES notification_outbox(id) ON DELETE CASCADE,
+			channel TEXT NOT NULL,
+			status TEXT NOT NULL,
+			attempts INTEGER NOT NULL DEFAULT 0,
+			last_error TEXT NOT NULL DEFAULT '',
+			sent_at TEXT,
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY(outbox_id, channel)
+		)`,
+		`CREATE TABLE IF NOT EXISTS channel_health (
+			channel TEXT PRIMARY KEY,
+			last_success_at TEXT,
+			last_error TEXT NOT NULL DEFAULT '',
+			updated_at TEXT NOT NULL
+		)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.Exec(q); err != nil {
