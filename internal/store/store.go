@@ -275,6 +275,10 @@ func (s *Store) migrate() error {
 		`ALTER TABLE devices ADD COLUMN device_class TEXT NOT NULL DEFAULT 'notebook_desktop'`); err != nil {
 		return err
 	}
+	if err := s.addColumnIfMissing("notification_outbox", "html",
+		`ALTER TABLE notification_outbox ADD COLUMN html TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(
 		`INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)`,
 		settingInterval, fmt.Sprint(protocol.DefaultIntervalSecond))

@@ -36,6 +36,7 @@ type Message struct {
 	Severity    string
 	Title       string
 	Body        string
+	HTML        string // optional alternative part (reports)
 	CreatedAt   time.Time
 }
 
@@ -51,7 +52,7 @@ func MessageFromNotification(n store.Notification) Message {
 	return Message{
 		ID: n.ID, IncidentID: n.IncidentID, DeviceID: n.DeviceID,
 		Kind: n.Kind, Fingerprint: n.Fingerprint, Severity: n.Severity,
-		Title: n.Title, Body: n.Body, CreatedAt: n.CreatedAt,
+		Title: n.Title, Body: n.Body, HTML: n.HTML, CreatedAt: n.CreatedAt,
 	}
 }
 

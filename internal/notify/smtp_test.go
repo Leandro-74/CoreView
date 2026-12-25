@@ -48,3 +48,23 @@ func TestSMTPValidateAndSendViaFakeRelay(t *testing.T) {
 		}
 	}
 }
+
+func TestSMTPMultipartAlternative(t *testing.T) {
+	var gotMsg []byte
+	ch := &SMTP{Host: "smtp.example.com", From: "coreview@example.com",
+		To: []string{"ops@example.com"},
+		SendMail: func(addr string, auth smtp.Auth, from string, to []string, msg []byte) error {
+			gotMsg = msg
+			return nil
+		}}
+	err := ch.Send(context.Background(), Message{Title: "digest", Body: "plain body", HTML: "<p>html body</p>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(gotMsg)
+	for _, want := range []string{"multipart/alternative", "text/plain", "plain body", "text/html", "<p>html body</p>"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("multipart missing %q:\n%s", want, text)
+		}
+	}
+}

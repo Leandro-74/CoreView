@@ -74,3 +74,17 @@ func TestOutboxDeliveryTracking(t *testing.T) {
 		t.Fatalf("webhook delivery = %+v", got)
 	}
 }
+
+func TestOutboxHTMLRoundTrip(t *testing.T) {
+	s := openTemp(t)
+	if _, err := s.EnqueueNotification(Notification{
+		ID: "evt-html", Kind: NotifyReport, Fingerprint: "report:daily:2026-12-25",
+		Severity: SeverityInfo, Title: "digest", Body: "plain",
+		HTML: "<p>html</p>"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetNotification("evt-html")
+	if err != nil || got.HTML != "<p>html</p>" || got.Body != "plain" {
+		t.Fatalf("notification = %+v, %v", got, err)
+	}
+}

@@ -520,6 +520,7 @@ type Notification struct {
 	Severity      string
 	Title         string
 	Body          string
+	HTML          string
 	Status        string
 	Attempts      int
 	NextAttemptAt *time.Time
@@ -529,7 +530,7 @@ type Notification struct {
 }
 
 const outboxColumns = `id, COALESCE(incident_id, ''), COALESCE(device_id, ''), kind,
-	fingerprint, severity, title, body, status, attempts, next_attempt_at,
+	fingerprint, severity, title, body, html, status, attempts, next_attempt_at,
 	last_error, created_at, sent_at`
 
 func scanNotification(row interface{ Scan(...any) error }) (Notification, error) {
@@ -537,7 +538,7 @@ func scanNotification(row interface{ Scan(...any) error }) (Notification, error)
 	var next, created, sent sql.NullString
 	var createdStr string
 	err := row.Scan(&n.ID, &n.IncidentID, &n.DeviceID, &n.Kind, &n.Fingerprint,
-		&n.Severity, &n.Title, &n.Body, &n.Status, &n.Attempts, &next,
+		&n.Severity, &n.Title, &n.Body, &n.HTML, &n.Status, &n.Attempts, &next,
 		&n.LastError, &createdStr, &sent)
 	if err != nil {
 		return Notification{}, err
@@ -570,11 +571,11 @@ func (s *Store) EnqueueNotification(n Notification) (bool, error) {
 	}
 	res, err := s.db.Exec(`
 		INSERT OR IGNORE INTO notification_outbox(
-			id, incident_id, device_id, kind, fingerprint, severity, title, body,
+			id, incident_id, device_id, kind, fingerprint, severity, title, body, html,
 			status, attempts, next_attempt_at, last_error, created_at, sent_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		n.ID, incidentAny, deviceAny, n.Kind, n.Fingerprint, n.Severity,
-		n.Title, n.Body, n.Status, n.Attempts, fmtTimePtr(n.NextAttemptAt),
+		n.Title, n.Body, n.HTML, n.Status, n.Attempts, fmtTimePtr(n.NextAttemptAt),
 		n.LastError, fmtTime(n.CreatedAt), fmtTimePtr(n.SentAt))
 	if err != nil {
 		return false, err

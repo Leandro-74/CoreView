@@ -75,9 +75,20 @@ func (s *SMTP) Send(ctx context.Context, msg Message) error {
 	if body == "" {
 		body = msg.Title
 	}
-	raw := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\n"+
-		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\n%s",
-		s.From, strings.Join(s.To, ", "), msg.Title, body)
+	var raw string
+	if msg.HTML != "" {
+		boundary := "coreview-boundary"
+		raw = fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\n"+
+			"MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"%s\"\r\n\r\n"+
+			"--%s\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\n%s\r\n"+
+			"--%s\r\nContent-Type: text/html; charset=\"utf-8\"\r\n\r\n%s\r\n--%s--\r\n",
+			s.From, strings.Join(s.To, ", "), msg.Title, boundary,
+			boundary, body, boundary, msg.HTML, boundary)
+	} else {
+		raw = fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\n"+
+			"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\n%s",
+			s.From, strings.Join(s.To, ", "), msg.Title, body)
+	}
 	send := s.SendMail
 	if send == nil {
 		send = smtp.SendMail

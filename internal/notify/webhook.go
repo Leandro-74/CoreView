@@ -124,6 +124,7 @@ type webhookPayload struct {
 	DeviceID    string    `json:"device_id"`
 	Title       string    `json:"title"`
 	Body        string    `json:"body"`
+	HTML        string    `json:"html,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -145,7 +146,7 @@ func (w *Webhook) Send(ctx context.Context, msg Message) error {
 	payload, err := json.Marshal(webhookPayload{
 		ID: msg.ID, EventID: msg.ID, Kind: msg.Kind, Severity: msg.Severity,
 		Fingerprint: msg.Fingerprint, IncidentID: msg.IncidentID,
-		DeviceID: msg.DeviceID, Title: msg.Title, Body: msg.Body,
+		DeviceID: msg.DeviceID, Title: msg.Title, Body: msg.Body, HTML: msg.HTML,
 		CreatedAt: msg.CreatedAt,
 	})
 	if err != nil {

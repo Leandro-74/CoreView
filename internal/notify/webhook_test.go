@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -75,5 +76,25 @@ func TestWebhookSSRFRejection(t *testing.T) {
 	noSecret := &Webhook{URL: "https://hooks.example.com/x"}
 	if err := noSecret.Validate(); err == nil {
 		t.Fatal("unsigned webhook validated")
+	}
+}
+
+func TestWebhookPayloadIncludesHTML(t *testing.T) {
+	var decoded webhookPayload
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &decoded)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+	wh := &Webhook{URL: ts.URL, Secret: "s3cr3t", AllowPrivate: true}
+	msg := Message{ID: "evt-html", Kind: "report", Severity: "info",
+		Title: "digest", Body: "plain", HTML: "<p>html</p>",
+		CreatedAt: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)}
+	if err := wh.Send(context.Background(), msg); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.HTML != "<p>html</p>" || decoded.Body != "plain" || decoded.Kind != "report" {
+		t.Fatalf("payload = %+v", decoded)
 	}
 }

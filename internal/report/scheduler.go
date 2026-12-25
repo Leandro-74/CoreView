@@ -161,7 +161,7 @@ func (s *Scheduler) enqueue(rep Report, fingerprint string, now time.Time) error
 	_, err := s.Store.EnqueueNotification(store.Notification{
 		Kind: store.NotifyReport, Fingerprint: fingerprint,
 		Severity: store.SeverityInfo, Title: rep.Title,
-		Body: RenderText(rep), CreatedAt: now,
+		Body: RenderText(rep), HTML: RenderHTML(rep), CreatedAt: now,
 	})
 	return err
 }
