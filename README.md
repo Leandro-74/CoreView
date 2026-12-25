@@ -8,7 +8,7 @@
   <a href="./README.md">English</a> | <a href="README.pt-BR.md">Português</a>
 </p>
 
-> ⚠️ Base implementation in development. The server API and the Linux/Windows agent exist and are tested; there is no graphical dashboard yet. See `docs/ARCHITECTURE.md` and `docs/RESEARCH.md`.
+> ⚠️ In active development. The server API, embedded web dashboard GUI, and Linux/Windows agent exist and are tested. See `docs/ARCHITECTURE.md` and `docs/RESEARCH.md`.
 
 ## About
 
@@ -28,10 +28,10 @@ Implemented in the base:
 - Evaluate alert rules, track incidents (ack/snooze/silence), and deliver notifications via Telegram, SMTP relay, or webhook.
 - Generate daily digests and weekly summaries, and ping an optional external dead-man watchdog.
 - Log in to the dashboard with an account password (Argon2id + server-side sessions); the admin token still serves API/scripts.
+- Use the embedded web dashboard GUI (light/dark/system themes, customizable accent colors, English/Portuguese UI, device selector with active status dots, interactive SVG metric charts, timeline, incident inbox, alert rules editor, QR device enrollment, and settings).
 
 Still planned:
 
-- Graphical web dashboard.
 - Android agent.
 - App/service installers for the agent.
 
@@ -60,7 +60,7 @@ Start the server. It listens on loopback by default and requires an admin token 
 COREVIEW_ADMIN_TOKEN='choose-a-long-random-token' ./bin/coreview serve -listen 127.0.0.1:8080 -data-dir data
 ```
 
-Create a one-time pairing code with the admin API. The code is shown only once:
+Create a one-time pairing code from the web dashboard (`+ Add device`) or with the admin API. The code is shown only once:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $COREVIEW_ADMIN_TOKEN" http://127.0.0.1:8080/api/v1/admin/enrollments
@@ -76,10 +76,10 @@ COREVIEW_ENROLL_CODE='<one-time-code>' ./bin/coreview-agent enroll -server http:
 ### First run
 
 1. Start the server with a strong `COREVIEW_ADMIN_TOKEN`.
-2. Create a pairing code with the admin API above.
-3. Run `enroll` on the device, passing the code through the environment.
-4. Run `run` on the device. It reports every second by default.
-5. Change the interval later with `PUT /api/v1/admin/settings` (`{"report_interval_seconds": 5}`); agents adopt the new value on the next report.
+2. Open `http://127.0.0.1:8080/` in your browser and create the initial administrator account.
+3. Click **Add device** in the dashboard to generate a QR code / one-time pairing code (or call the admin API above).
+4. Run `enroll` and `run` on each device, passing the code through `COREVIEW_ENROLL_CODE`. It reports every second by default.
+5. Adjust the report interval, alert rules, scheduled reports, theme, and accent color in the dashboard **Settings** (or via `PUT /api/v1/admin/settings`).
 
 ### Backup and restore
 

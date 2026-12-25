@@ -8,7 +8,7 @@
   <a href="./README.md">English</a> | <a href="README.pt-BR.md">Português</a>
 </p>
 
-> ⚠️ Base em desenvolvimento. A API do servidor e o agente Linux/Windows existem e são testados; ainda não há painel gráfico. Veja `docs/ARCHITECTURE.md` e `docs/RESEARCH.md`.
+> ⚠️ Em desenvolvimento ativo. A API do servidor, o painel gráfico web embutido e o agente Linux/Windows existem e são testados. Veja `docs/ARCHITECTURE.md` e `docs/RESEARCH.md`.
 
 ## Sobre
 
@@ -28,10 +28,10 @@ Implementado na base:
 - Avaliar regras de alerta, acompanhar incidentes (ack/snooze/silence) e entregar notificações via Telegram, relay SMTP ou webhook.
 - Gerar resumos diários e semanais, e pingar um dead-man switch externo opcional.
 - Entrar no painel com senha de conta (Argon2id + sessões no servidor); o token de administrador continua para API/scripts.
+- Usar o painel gráfico web embutido (temas claro/escuro/sistema, cores de destaque personalizáveis, interface em Inglês/Português, seletor de dispositivos com indicador de atividade, gráficos SVG interativos, linha do tempo, incidentes, regras de alerta, pareamento por QR Code e configurações).
 
 Ainda planejados:
 
-- Painel gráfico web.
 - Agente Android.
 - Instaladores de aplicativo/serviço para o agente.
 
@@ -60,7 +60,7 @@ Inicie o servidor. Ele escuta em loopback por padrão e exige um token de admini
 COREVIEW_ADMIN_TOKEN='choose-a-long-random-token' ./bin/coreview serve -listen 127.0.0.1:8080 -data-dir data
 ```
 
-Crie um código de pareamento de uso único pela API de administração. O código é mostrado uma única vez:
+Crie um código de pareamento de uso único pelo painel web (`+ Adicionar dispositivo`) ou pela API de administração. O código é mostrado uma única vez:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $COREVIEW_ADMIN_TOKEN" http://127.0.0.1:8080/api/v1/admin/enrollments
@@ -76,10 +76,10 @@ COREVIEW_ENROLL_CODE='<one-time-code>' ./bin/coreview-agent enroll -server http:
 ### Primeira execução
 
 1. Inicie o servidor com um `COREVIEW_ADMIN_TOKEN` forte.
-2. Crie um código de pareamento com a API acima.
-3. Execute `enroll` no dispositivo, passando o código pela variável de ambiente.
-4. Execute `run` no dispositivo. Ele reporta a cada segundo por padrão.
-5. Mude o intervalo depois com `PUT /api/v1/admin/settings` (`{"report_interval_seconds": 5}`); os agentes adotam o novo valor no próximo relatório.
+2. Abra `http://127.0.0.1:8080/` no navegador e crie a conta inicial de administrador.
+3. Clique em **Adicionar dispositivo** no painel para gerar um QR Code / código de pareamento único (ou chame a API acima).
+4. Execute `enroll` e `run` em cada dispositivo, passando o código via `COREVIEW_ENROLL_CODE`. Ele reporta a cada segundo por padrão.
+5. Ajuste o intervalo de envio, regras de alerta, relatórios agendados, tema e cor de destaque em **Configurações** no painel (ou via `PUT /api/v1/admin/settings`).
 
 ### Backup e restauração
 

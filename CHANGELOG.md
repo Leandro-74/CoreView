@@ -29,3 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dashboard authentication: Argon2id accounts, server-side sessions,
   login throttling, and password rotation; bearer token kept for
   API/scripts (#13).
+- Embedded web dashboard GUI served from the Go binary (light/dark/system
+  themes, customizable accent colors, EN/pt-BR locale, device selector
+  with status dots, fleet/device overview, interactive SVG metric charts,
+  timeline, incident inbox with ack/snooze/silence, alert rules CRUD,
+  QR device enrollment, and settings workspace) plus `GET /api/v1/auth/status` (#4).

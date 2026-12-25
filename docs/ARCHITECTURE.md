@@ -74,8 +74,9 @@ agent restart), which turns the unknown into a recorded explanation.
 - Default report interval: **1 second**, configurable on the server via
   the settings API (the future dashboard edits it there); ingest
   responses carry the current interval and the agent adapts.
-- The base implementation is **API only — no graphical interface**.
-  The dashboard GUI is separate later work.
+- The embedded web dashboard GUI (`internal/webui/`) is served directly by
+  the Go binary alongside the API, consuming the documented read, admin,
+  alerting, and auth endpoints (`docs/GUI_API.md`).
 - Device state, timeline events, per-class timers, and the read API
   shapes are frozen in `docs/CONTRACT.md` (#6); implementation in #8+.
 
