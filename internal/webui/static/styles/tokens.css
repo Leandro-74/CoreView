@@ -1,0 +1,157 @@
+/* CoreView Design Tokens — GTK Libadwaita & macOS HIG inspired
+ * Restrained surfaces, never pure #000000 or #FFFFFF, soft non-saturated accents.
+ */
+
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Cantarell", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", monospace;
+
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 9999px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 140ms;
+  --t-base: 200ms;
+
+  --sidebar-width: 256px;
+  --content-max: 1160px;
+
+  /* Default accent fallback (slate-blue light) */
+  --accent: #4b6fa5;
+  --accent-fg: #f5f7fa;
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+  --accent-soft-hover: color-mix(in srgb, var(--accent) 20%, transparent);
+  --accent-border: color-mix(in srgb, var(--accent) 36%, transparent);
+
+  /* Light palette (default) */
+  --bg-canvas: #f2f4f7;
+  --bg-sidebar: #e9ecf1;
+  --bg-surface: #fafbfd;
+  --bg-surface-hover: #f0f2f6;
+  --bg-inset: #eceff4;
+  --bg-tooltip: #242933;
+
+  --text-primary: #1d222b;
+  --text-secondary: #525a6a;
+  --text-muted: #687182;
+  --text-tooltip: #eef1f6;
+
+  --border-subtle: rgba(29, 34, 43, 0.09);
+  --border-strong: rgba(29, 34, 43, 0.16);
+  --divider: rgba(29, 34, 43, 0.07);
+
+  --shadow-sm: 0 1px 2px rgba(20, 26, 36, 0.05);
+  --shadow-md: 0 6px 20px rgba(20, 26, 36, 0.08);
+  --shadow-popover: 0 12px 32px rgba(20, 26, 36, 0.13);
+
+  /* Semantic status tones (calm, non-neon) */
+  --status-online: #3f7d58;
+  --status-online-bg: rgba(63, 125, 88, 0.12);
+  --status-late: #9e6e2e;
+  --status-late-bg: rgba(158, 110, 46, 0.13);
+  --status-unresponsive: #a84b4b;
+  --status-unresponsive-bg: rgba(168, 75, 75, 0.12);
+  --status-paused: #547091;
+  --status-paused-bg: rgba(84, 112, 145, 0.12);
+  --status-muted: #6e7687;
+  --status-muted-bg: rgba(110, 118, 135, 0.12);
+
+  /* Secondary chart line (for dual Rx/Tx series) */
+  --chart-secondary: #5e8475;
+}
+
+:root[data-theme="dark"] {
+  --accent: #6b90c7;
+  --accent-fg: #14171d;
+
+  --bg-canvas: #191c22;
+  --bg-sidebar: #14171c;
+  --bg-surface: #21252d;
+  --bg-surface-hover: #292e38;
+  --bg-inset: #181b21;
+  --bg-tooltip: #2c323d;
+
+  --text-primary: #e4e8f0;
+  --text-secondary: #a2aab9;
+  --text-muted: #848d9e;
+  --text-tooltip: #eef1f6;
+
+  --border-subtle: rgba(228, 232, 240, 0.09);
+  --border-strong: rgba(228, 232, 240, 0.17);
+  --divider: rgba(228, 232, 240, 0.07);
+
+  --shadow-sm: 0 1px 2px rgba(6, 8, 12, 0.25);
+  --shadow-md: 0 8px 24px rgba(6, 8, 12, 0.34);
+  --shadow-popover: 0 14px 36px rgba(6, 8, 12, 0.48);
+
+  --status-online: #64ab7f;
+  --status-online-bg: rgba(100, 171, 127, 0.15);
+  --status-late: #cc964b;
+  --status-late-bg: rgba(204, 150, 75, 0.16);
+  --status-unresponsive: #cf6b6b;
+  --status-unresponsive-bg: rgba(207, 107, 107, 0.15);
+  --status-paused: #7c9bc2;
+  --status-paused-bg: rgba(124, 155, 194, 0.15);
+  --status-muted: #8992a3;
+  --status-muted-bg: rgba(137, 146, 163, 0.14);
+
+  --chart-secondary: #7ba695;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  caret-color: var(--accent);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* Subtle custom scrollbars matching palette */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

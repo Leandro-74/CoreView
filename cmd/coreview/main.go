@@ -1,4 +1,4 @@
-// Command coreview is the CoreView server (API only, no GUI yet).
+// Command coreview is the CoreView server (HTTP API and embedded web dashboard).
 //
 // Security defaults:
 //   - COREVIEW_ADMIN_TOKEN (env, min 16 chars) is required; it is

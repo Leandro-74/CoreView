@@ -1,4 +1,4 @@
-// Package server is the CoreView HTTP API (no graphical interface).
+// Package server is the CoreView HTTP API and embedded web dashboard.
 //
 // Security posture:
 //   - Admin endpoints require a bearer token (constant-time compare on
@@ -33,6 +33,7 @@ import (
 	"coreview/internal/notify"
 	"coreview/internal/protocol"
 	"coreview/internal/store"
+	"coreview/internal/webui"
 )
 
 const (
@@ -128,6 +129,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)
 	s.mux.HandleFunc("POST /api/v1/auth/password", s.handlePasswordChange)
+	s.mux.Handle("/", webui.Handler())
 	return s, nil
 }
 
