@@ -51,6 +51,10 @@ type Config struct {
 	MaxBodyBytes  int64
 	EnrollmentTTL time.Duration
 	Now           func() time.Time
+	// BootTime is the server process start instant, used for the
+	// restart grace in contact derivation (CONTRACT.md). Zero
+	// disables the grace (tests, embedded use).
+	BootTime time.Time
 }
 
 type Server struct {
@@ -90,6 +94,10 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("POST /api/v1/admin/devices/{id}/revoke", s.adminOnly(http.HandlerFunc(s.handleRevokeDevice)))
 	s.mux.Handle("GET /api/v1/admin/settings", s.adminOnly(http.HandlerFunc(s.handleGetSettings)))
 	s.mux.Handle("PUT /api/v1/admin/settings", s.adminOnly(http.HandlerFunc(s.handlePutSettings)))
+	s.mux.Handle("GET /api/v1/devices", s.adminOnly(http.HandlerFunc(s.handleReadDevices)))
+	s.mux.Handle("GET /api/v1/devices/{id}", s.adminOnly(http.HandlerFunc(s.handleReadDevice)))
+	s.mux.Handle("GET /api/v1/devices/{id}/reports", s.adminOnly(http.HandlerFunc(s.handleReadReports)))
+	s.mux.Handle("GET /api/v1/devices/{id}/timeline", s.adminOnly(http.HandlerFunc(s.handleReadTimeline)))
 	return s, nil
 }
 
