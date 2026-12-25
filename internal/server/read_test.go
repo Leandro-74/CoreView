@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -116,5 +118,81 @@ func TestReadAPIStateReportsTimeline(t *testing.T) {
 	}
 	if status := getJSON(t, ts, "/api/v1/devices/"+deviceID+"/reports?since=banana", &reports); status != http.StatusBadRequest {
 		t.Fatalf("bad since status = %d, want 400", status)
+	}
+}
+
+func TestIngestDuplicateAndRejectedEvents(t *testing.T) {
+	now := time.Now().UTC()
+	_, ts, _ := setupWithClock(t, func() time.Time { return now })
+	code := createCode(t, ts)
+	deviceID, priv, _ := enrollAgent(t, ts, code, "laptop")
+	rep := protocol.Report{BootID: "boot-1", AgentStartID: "start-1", Seq: 1,
+		CollectedAt: now, UptimeSecs: 100}
+
+	resp := ingest(t, ts, deviceID, priv, rep)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("first ingest = %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+	resp = ingest(t, ts, deviceID, priv, rep) // duplicate tuple
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("duplicate ingest = %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	// Bad signature from a different key.
+	_, otherPriv, _ := ed25519.GenerateKey(nil)
+	body, _ := json.Marshal(protocol.Report{BootID: "boot-1", AgentStartID: "start-1",
+		Seq: 2, CollectedAt: now, UptimeSecs: 200})
+	tsNano := now.UnixNano()
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/ingest", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(protocol.HeaderDeviceID, deviceID)
+	req.Header.Set(protocol.HeaderTimestamp, itoa(tsNano))
+	req.Header.Set(protocol.HeaderSignature, protocol.SignIngest(otherPriv, deviceID, tsNano, body))
+	badResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	badResp.Body.Close()
+	if badResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("bad signature status = %d, want 401", badResp.StatusCode)
+	}
+
+	// Revoked device: ingest must fail and be recorded.
+	revResp := adminDo(t, ts, http.MethodPost, "/api/v1/admin/devices/"+deviceID+"/revoke", nil)
+	revResp.Body.Close()
+	if revResp.StatusCode != http.StatusOK {
+		t.Fatalf("revoke status = %d", revResp.StatusCode)
+	}
+	resp = ingest(t, ts, deviceID, priv, rep)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("revoked ingest = %d, want 401", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	var timeline []eventView
+	if status := getJSON(t, ts, "/api/v1/devices/"+deviceID+"/timeline", &timeline); status != http.StatusOK {
+		t.Fatalf("timeline status = %d", status)
+	}
+	types := map[string]bool{}
+	reasons := map[string]bool{}
+	for _, ev := range timeline {
+		types[ev.Type] = true
+		if ev.Type == "ingest_rejected" {
+			if r, ok := ev.Data["reason"].(string); ok {
+				reasons[r] = true
+			}
+		}
+	}
+	for _, want := range []string{"device_seen", "report_duplicate", "device_revoked"} {
+		if !types[want] {
+			t.Fatalf("timeline missing %s in %v", want, types)
+		}
+	}
+	for _, want := range []string{"bad_signature", "device_revoked"} {
+		if !reasons[want] {
+			t.Fatalf("timeline missing rejected reason %s (got %v)", want, reasons)
+		}
 	}
 }

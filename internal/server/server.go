@@ -201,6 +201,22 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// recordIngestEvent stores a CONTRACT.md ingest event on a
+// best-effort basis: failing to record never changes the response
+// already determined for the request.
+func (s *Server) recordIngestEvent(deviceID, typ, reason string, data map[string]any) {
+	if data == nil {
+		data = map[string]any{}
+	}
+	if reason != "" {
+		data["reason"] = reason
+	}
+	ev := store.Event{DeviceID: deviceID, Type: typ, At: s.cfg.Now().UTC(), Data: data}
+	if _, err := s.cfg.Store.RecordEvent(ev); err != nil {
+		s.cfg.Logger.Error("record ingest event failed", "device_id", deviceID, "type", typ, "err", err)
+	}
+}
+
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	deviceID := r.Header.Get(protocol.HeaderDeviceID)
 	tsRaw := r.Header.Get(protocol.HeaderTimestamp)
@@ -216,15 +232,20 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	}
 	dev, err := s.cfg.Store.GetDevice(deviceID)
 	if err != nil || dev.RevokedAt != nil {
+		if err == nil && dev.RevokedAt != nil {
+			s.recordIngestEvent(deviceID, "ingest_rejected", "device_revoked", nil)
+		}
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 	if !s.limiter.allow("ingest:"+deviceID, ingestRatePerMinute, time.Minute) {
+		s.recordIngestEvent(deviceID, "ingest_rejected", "rate_limited", nil)
 		writeError(w, http.StatusTooManyRequests, "rate limited")
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.cfg.MaxBodyBytes))
 	if err != nil {
+		s.recordIngestEvent(deviceID, "ingest_rejected", "request_too_large", nil)
 		writeError(w, http.StatusRequestEntityTooLarge, "request too large")
 		return
 	}
@@ -235,6 +256,11 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := protocol.VerifyIngest(pub, deviceID, tsNano, body, sigHex, s.cfg.Now()); err != nil {
+		reason := "bad_signature"
+		if errors.Is(err, protocol.ErrStaleTimestamp) {
+			reason = "stale_timestamp"
+		}
+		s.recordIngestEvent(deviceID, "ingest_rejected", reason, nil)
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
@@ -242,10 +268,12 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&rep); err != nil {
+		s.recordIngestEvent(deviceID, "ingest_rejected", "invalid_report", nil)
 		writeError(w, http.StatusBadRequest, "invalid report")
 		return
 	}
 	if err := protocol.ValidateReport(rep); err != nil {
+		s.recordIngestEvent(deviceID, "ingest_rejected", "invalid_report", nil)
 		writeError(w, http.StatusBadRequest, "invalid report")
 		return
 	}
@@ -255,6 +283,13 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Logger.Error("insert report failed", "device_id", deviceID, "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
+	}
+	if duplicate {
+		s.recordIngestEvent(deviceID, "report_duplicate", "", map[string]any{
+			"seq":            float64(rep.Seq),
+			"boot_id":        rep.BootID,
+			"agent_start_id": rep.AgentStartID,
+		})
 	}
 	interval, err := s.cfg.Store.GetInterval()
 	if err != nil {
