@@ -15,3 +15,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Architecture decision records ADR-0001–ADR-0004 deciding transport,
   stack, enrollment, and storage (D1–D4).
 - Project license: Apache-2.0 (`LICENSE`), linked from both READMEs.
+- Device state, timeline events, per-class contact timers, and the
+  read API frozen in `docs/CONTRACT.md` (#6).
