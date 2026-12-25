@@ -155,6 +155,7 @@ func serve(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	go runRetentionLoop(ctx, st, logger)
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -177,4 +178,32 @@ func serve(args []string) error {
 		return nil
 	}
 	return serveErr
+}
+
+// runRetentionLoop runs tiered retention at startup and hourly
+// until shutdown (#7). Failures are logged, never fatal: a missed
+// pass is retried on the next tick.
+func runRetentionLoop(ctx context.Context, st *store.Store, logger *slog.Logger) {
+	run := func() {
+		stats, err := st.RunRetention(time.Now())
+		if err != nil {
+			logger.Error("retention run failed", "error", err)
+			return
+		}
+		logger.Info("retention run complete",
+			"raw_deleted", stats.RawDeleted,
+			"rollup_5m_deleted", stats.Rollup5mDeleted,
+			"rollup_1h_deleted", stats.Rollup1hDeleted)
+	}
+	run()
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
+		}
+	}
 }
