@@ -98,6 +98,15 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("GET /api/v1/devices/{id}", s.adminOnly(http.HandlerFunc(s.handleReadDevice)))
 	s.mux.Handle("GET /api/v1/devices/{id}/reports", s.adminOnly(http.HandlerFunc(s.handleReadReports)))
 	s.mux.Handle("GET /api/v1/devices/{id}/timeline", s.adminOnly(http.HandlerFunc(s.handleReadTimeline)))
+	s.mux.Handle("GET /api/v1/alert-rules", s.adminOnly(http.HandlerFunc(s.handleListRules)))
+	s.mux.Handle("POST /api/v1/alert-rules", s.adminOnly(http.HandlerFunc(s.handleCreateRule)))
+	s.mux.Handle("PUT /api/v1/alert-rules/{id}", s.adminOnly(http.HandlerFunc(s.handleUpdateRule)))
+	s.mux.Handle("DELETE /api/v1/alert-rules/{id}", s.adminOnly(http.HandlerFunc(s.handleDeleteRule)))
+	s.mux.Handle("GET /api/v1/incidents", s.adminOnly(http.HandlerFunc(s.handleListIncidents)))
+	s.mux.Handle("GET /api/v1/incidents/{id}", s.adminOnly(http.HandlerFunc(s.handleGetIncident)))
+	s.mux.Handle("POST /api/v1/incidents/{id}/ack", s.adminOnly(http.HandlerFunc(s.handleAckIncident)))
+	s.mux.Handle("POST /api/v1/incidents/{id}/snooze", s.adminOnly(http.HandlerFunc(s.handleSnoozeIncident)))
+	s.mux.Handle("POST /api/v1/incidents/{id}/silence", s.adminOnly(http.HandlerFunc(s.handleSilenceIncident)))
 	return s, nil
 }
 

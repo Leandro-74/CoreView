@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -252,5 +254,101 @@ func TestAlertHeartbeatInhibitsMetricsAndFleetSuppresses(t *testing.T) {
 		if strings.Contains(n.Title, "device-unresponsive") {
 			t.Fatalf("fleet-correlated device emitted per-device alert: %+v", n)
 		}
+	}
+}
+
+func TestAlertsHTTPAPI(t *testing.T) {
+	fixed := time.Now().UTC()
+	_, ts, st := setupWithClock(t, func() time.Time { return fixed })
+	deviceID, _, _ := enrollAgent(t, ts, createCode(t, ts), "srv")
+
+	ruleBody := []byte(`{"name":"disk-high","device_id":"` + deviceID + `","type":"metric_threshold","metric":"disk_percent","operator":"gte","threshold":90,"severity":"warning","for_seconds":60,"hysteresis":5,"repeat_interval_seconds":3600,"enabled":true}`)
+	resp := adminDo(t, ts, http.MethodPost, "/api/v1/alert-rules", ruleBody)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create rule status = %d", resp.StatusCode)
+	}
+	var rule ruleView
+	if err := json.NewDecoder(resp.Body).Decode(&rule); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if rule.ID == "" || rule.Threshold != 90 {
+		t.Fatalf("created rule = %+v", rule)
+	}
+	resp = adminDo(t, ts, http.MethodPost, "/api/v1/alert-rules", ruleBody)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("duplicate rule name status = %d, want 409", resp.StatusCode)
+	}
+	resp.Body.Close()
+	badBody := []byte(`{"name":"bad","type":"metric_threshold","metric":"nope","operator":"gte","severity":"warning"}`)
+	resp = adminDo(t, ts, http.MethodPost, "/api/v1/alert-rules", badBody)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad rule status = %d, want 400", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	var rules []ruleView
+	if status := getJSON(t, ts, "/api/v1/alert-rules", &rules); status != http.StatusOK || len(rules) < 2 {
+		t.Fatalf("list rules status=%d rules=%+v (seeded heartbeat + created)", status, rules)
+	}
+	updateBody := []byte(`{"name":"disk-high","device_id":"` + deviceID + `","type":"metric_threshold","metric":"disk_percent","operator":"gte","threshold":95,"severity":"critical","for_seconds":60,"hysteresis":5,"repeat_interval_seconds":3600,"enabled":true}`)
+	resp = adminDo(t, ts, http.MethodPut, "/api/v1/alert-rules/"+rule.ID, updateBody)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("update rule status = %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	inc, err := st.CreateIncident(store.Incident{
+		Fingerprint: incidentFingerprint(store.Rule{ID: rule.ID}, deviceID, "disk_percent"),
+		RuleID:      rule.ID, RuleName: "disk-high", DeviceID: deviceID,
+		Dimension: "disk_percent", Metric: "disk_percent", Severity: store.SeverityCritical,
+		State: store.IncidentFiring, FirstSeenAt: fixed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var iview incidentView
+	resp = adminDo(t, ts, http.MethodPost, "/api/v1/incidents/"+inc.ID+"/ack", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("ack status = %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&iview); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if iview.AckedAt == nil {
+		t.Fatalf("acked view = %+v", iview)
+	}
+	resp = adminDo(t, ts, http.MethodPost, "/api/v1/incidents/"+inc.ID+"/silence",
+		[]byte(`{"until":"`+fixed.Add(time.Hour).Format(time.RFC3339Nano)+`"}`))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("silence without reason status = %d, want 400", resp.StatusCode)
+	}
+	resp.Body.Close()
+	resp = adminDo(t, ts, http.MethodPost, "/api/v1/incidents/"+inc.ID+"/silence",
+		[]byte(`{"until":"`+fixed.Add(time.Hour).Format(time.RFC3339Nano)+`","reason":"maintenance"}`))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("silence status = %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+	resp = adminDo(t, ts, http.MethodPost, "/api/v1/incidents/"+inc.ID+"/snooze",
+		[]byte(`{"until":"`+fixed.Add(-time.Hour).Format(time.RFC3339Nano)+`"}`))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("past snooze status = %d, want 400", resp.StatusCode)
+	}
+	resp.Body.Close()
+	if status := getJSON(t, ts, "/api/v1/incidents/nope", &iview); status != http.StatusNotFound {
+		t.Fatalf("unknown incident status = %d, want 404", status)
+	}
+	resp = adminDo(t, ts, http.MethodDelete, "/api/v1/alert-rules/"+rule.ID, nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete rule status = %d, want 204", resp.StatusCode)
+	}
+	resp.Body.Close()
+	iview = incidentView{}
+	if status := getJSON(t, ts, "/api/v1/incidents/"+inc.ID, &iview); status != http.StatusOK {
+		t.Fatalf("incident after rule delete status = %d", status)
+	}
+	if iview.RuleID != "" {
+		t.Fatalf("incident rule_id after delete = %q, want cleared", iview.RuleID)
 	}
 }
