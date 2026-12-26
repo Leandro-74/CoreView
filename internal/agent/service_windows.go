@@ -3,8 +3,17 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
+
+	"coreview/internal/collector"
 )
 
 const (
@@ -13,10 +22,8 @@ const (
 	windowsServiceDescription = "CoreView Agent - host metrics reporting"
 )
 
-var errWindowsServiceNotImplemented = errors.New("windows service support is not implemented in this build")
-
 // DefaultServiceDataDir returns the data directory used by the
-// Windows service.
+// Windows service (all users readable via ProgramData ACLs).
 func DefaultServiceDataDir() string {
 	if programData := os.Getenv("ProgramData"); programData != "" {
 		return filepath.Join(programData, "CoreView", "Agent")
@@ -24,23 +31,217 @@ func DefaultServiceDataDir() string {
 	return filepath.Join(`C:\ProgramData`, "CoreView", "Agent")
 }
 
-// MaybeRunService is replaced by the SCM-aware implementation in
-// service_windows_scm.go; the console path always returns false.
-func MaybeRunService(dataDir string, intervalSeconds int) (bool, error) {
-	return false, nil
+func isServiceNotExist(err error) bool {
+	return errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST)
 }
 
-// InstallService is implemented in service_windows_scm.go.
+func connectServiceManager() (*mgr.Mgr, error) {
+	m, err := mgr.Connect()
+	if err != nil {
+		return nil, fmt.Errorf("open service manager (run from an elevated prompt): %w", err)
+	}
+	return m, nil
+}
+
+func windowsServiceConfig(exePath, dataDir string, intervalSeconds int) mgr.Config {
+	return mgr.Config{
+		ServiceType:      windows.SERVICE_WIN32_OWN_PROCESS,
+		StartType:        mgr.StartAutomatic,
+		ErrorControl:     mgr.ErrorNormal,
+		BinaryPathName:   windowsServiceBinaryPath(exePath, dataDir, intervalSeconds),
+		DisplayName:      windowsDisplayName,
+		Description:      windowsServiceDescription,
+		DelayedAutoStart: true,
+	}
+}
+
+// InstallService creates (or updates) the Windows service and starts
+// it. Idempotent: an existing service gets its config refreshed.
+// Requires an elevated prompt.
 func InstallService(ctx context.Context, opts ServiceInstallOptions) error {
-	return errWindowsServiceNotImplemented
+	dataDir, err := absoluteDataDir(opts.DataDir)
+	if err != nil {
+		return err
+	}
+	if err := requireEnrolled(dataDir); err != nil {
+		return err
+	}
+	exePath, err := resolveServiceExePath(opts.ExePath)
+	if err != nil {
+		return err
+	}
+	m, err := connectServiceManager()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+
+	cfg := windowsServiceConfig(exePath, dataDir, opts.IntervalSeconds)
+	s, err := m.OpenService(windowsServiceName)
+	if err != nil {
+		if !isServiceNotExist(err) {
+			return fmt.Errorf("open existing service %s: %w", windowsServiceName, err)
+		}
+		s, err = m.CreateService(windowsServiceName, quoteWindowsArg(exePath), cfg)
+		if err != nil {
+			return fmt.Errorf("create service %s: %w", windowsServiceName, err)
+		}
+	} else if err := s.UpdateConfig(cfg); err != nil {
+		s.Close()
+		return fmt.Errorf("update service %s: %w", windowsServiceName, err)
+	}
+	defer s.Close()
+
+	if st, qerr := s.Query(); qerr == nil && st.State == svc.Running {
+		return nil
+	}
+	if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return fmt.Errorf("start service %s: %w", windowsServiceName, err)
+	}
+	return nil
 }
 
-// UninstallService is implemented in service_windows_scm.go.
+// UninstallService stops (if running) and deletes the Windows
+// service. Idempotent: a missing service is not an error.
 func UninstallService(ctx context.Context, userMode bool) error {
-	return errWindowsServiceNotImplemented
+	m, err := connectServiceManager()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+
+	s, err := m.OpenService(windowsServiceName)
+	if err != nil {
+		if isServiceNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("open service %s: %w", windowsServiceName, err)
+	}
+	defer s.Close()
+
+	if st, qerr := s.Query(); qerr == nil && st.State != svc.Stopped {
+		if _, cerr := s.Control(svc.Stop); cerr != nil && !errors.Is(cerr, windows.ERROR_SERVICE_NOT_ACTIVE) {
+			return fmt.Errorf("stop service %s: %w", windowsServiceName, cerr)
+		}
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			st, qerr := s.Query()
+			if qerr != nil || st.State == svc.Stopped {
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+	}
+	if err := s.Delete(); err != nil {
+		return fmt.Errorf("delete service %s: %w", windowsServiceName, err)
+	}
+	return nil
 }
 
-// ServiceStatus is implemented in service_windows_scm.go.
+func windowsServiceStateString(state svc.State) string {
+	switch state {
+	case svc.Stopped:
+		return "stopped"
+	case svc.StartPending:
+		return "start pending"
+	case svc.StopPending:
+		return "stop pending"
+	case svc.Running:
+		return "running"
+	case svc.ContinuePending:
+		return "continue pending"
+	case svc.PausePending:
+		return "pause pending"
+	case svc.Paused:
+		return "paused"
+	default:
+		return fmt.Sprintf("unknown (%d)", uint32(state))
+	}
+}
+
+// ServiceStatus reports the SCM state or "not installed".
 func ServiceStatus(ctx context.Context, userMode bool) (string, error) {
-	return "", errWindowsServiceNotImplemented
+	m, err := connectServiceManager()
+	if err != nil {
+		return "", err
+	}
+	defer m.Disconnect()
+
+	s, err := m.OpenService(windowsServiceName)
+	if err != nil {
+		if isServiceNotExist(err) {
+			return "not installed", nil
+		}
+		return "", fmt.Errorf("open service %s: %w", windowsServiceName, err)
+	}
+	defer s.Close()
+
+	st, err := s.Query()
+	if err != nil {
+		return "", fmt.Errorf("query service %s: %w", windowsServiceName, err)
+	}
+	return windowsServiceStateString(st.State), nil
+}
+
+type windowsServiceHandler struct {
+	dataDir         string
+	intervalSeconds int
+	logger          *slog.Logger
+}
+
+func (h *windowsServiceHandler) Execute(args []string, r <-chan svc.ChangeRequest, changes chan<- svc.Status) (bool, uint32) {
+	changes <- svc.Status{State: svc.StartPending, WaitHint: 30000}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, NewClient(""), h.dataDir, collector.New(), h.intervalSeconds, h.logger)
+	}()
+	changes <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	for {
+		select {
+		case c := <-r:
+			switch c.Cmd {
+			case svc.Interrogate:
+				changes <- c.CurrentStatus
+			case svc.Stop, svc.Shutdown:
+				changes <- svc.Status{State: svc.StopPending}
+				cancel()
+				if err := <-done; err != nil {
+					return false, 1
+				}
+				return false, 0
+			}
+		case err := <-done:
+			if err != nil {
+				return false, 1
+			}
+			return false, 0
+		}
+	}
+}
+
+// MaybeRunService hands the process to the Service Control Manager
+// when launched as a Windows service; logs go to <data-dir>/agent.log
+// because services have no console. Returns handled=false in a
+// normal interactive session.
+func MaybeRunService(dataDir string, intervalSeconds int) (bool, error) {
+	isService, err := svc.IsWindowsService()
+	if err != nil {
+		return false, fmt.Errorf("detect windows service context: %w", err)
+	}
+	if !isService {
+		return false, nil
+	}
+	if err := ensureDir(dataDir); err != nil {
+		return true, err
+	}
+	logFile, err := os.OpenFile(filepath.Join(dataDir, "agent.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return true, fmt.Errorf("open service log file: %w", err)
+	}
+	defer logFile.Close()
+	logger := slog.New(slog.NewTextHandler(logFile, nil))
+	handler := &windowsServiceHandler{dataDir: dataDir, intervalSeconds: intervalSeconds, logger: logger}
+	return true, svc.Run(windowsServiceName, handler)
 }
