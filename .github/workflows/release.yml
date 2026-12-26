@@ -50,3 +50,97 @@ jobs:
             -t ghcr.io/leandro-74/coreview-server:latest .
           docker push "ghcr.io/leandro-74/coreview-server:$GITHUB_REF_NAME"
           docker push ghcr.io/leandro-74/coreview-server:latest
+
+  desktop:
+    needs: [artifacts]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            bundles: deb,appimage
+          - os: windows-latest
+            platform: windows
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+            bundles: msi,nsis
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Linux Tauri dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
+      - name: Build coreview-agent sidecar
+        shell: bash
+        run: |
+          mkdir -p apps/desktop/src-tauri/binaries
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" \
+            -o "apps/desktop/src-tauri/binaries/coreview-agent-${{ matrix.target }}${{ matrix.ext }}" \
+            ./cmd/coreview-agent
+      - name: Build desktop installers
+        working-directory: apps/desktop/src-tauri
+        shell: bash
+        env:
+          NO_STRIP: "true"
+        run: npx --yes @tauri-apps/cli@2 build --config tauri.release.conf.json --bundles "${{ matrix.bundles }}"
+      - name: Stage and upload desktop installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p release-out
+          find apps/desktop/src-tauri/target/release/bundle -type f \
+            \( -name '*.deb' -o -name '*.AppImage' -o -name '*.msi' -o -name '*-setup.exe' \) \
+            -exec cp {} release-out/ \;
+          (cd release-out && sha256sum * > "desktop-${{ matrix.platform }}.sha256")
+          gh release upload "$GITHUB_REF_NAME" release-out/* --clobber
+
+  android:
+    needs: [artifacts]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Build Android APK
+        env:
+          KEYSTORE_B64: ${{ secrets.COREVIEW_ANDROID_KEYSTORE_B64 }}
+          COREVIEW_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.COREVIEW_ANDROID_KEYSTORE_PASSWORD }}
+          COREVIEW_ANDROID_KEY_ALIAS: ${{ secrets.COREVIEW_ANDROID_KEY_ALIAS }}
+          COREVIEW_ANDROID_KEY_PASSWORD: ${{ secrets.COREVIEW_ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p release-out
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$COREVIEW_ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$COREVIEW_ANDROID_KEY_ALIAS" ] && [ -n "$COREVIEW_ANDROID_KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export COREVIEW_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+            gradle -p android --max-workers=4 testDebugUnitTest assembleRelease
+            cp android/app/build/outputs/apk/release/app-release.apk "release-out/coreview-$GITHUB_REF_NAME-android.apk"
+          else
+            gradle -p android --max-workers=4 testDebugUnitTest assembleDebug
+            cp android/app/build/outputs/apk/debug/app-debug.apk "release-out/coreview-$GITHUB_REF_NAME-android-debug.apk"
+          fi
+          (cd release-out && sha256sum * > android.sha256)
+      - name: Upload Android APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" release-out/* --clobber
