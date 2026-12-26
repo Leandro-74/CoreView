@@ -1,6 +1,11 @@
 import { esc, formatClock } from "./format.js";
 import { t } from "./i18n.js";
 
+// One AbortController per chart host: re-rendering a host aborts the
+// previous render's window listeners instead of leaking them (the
+// dashboard re-renders charts on every poll).
+const chartAbortByHost = new WeakMap();
+
 export function deriveNetworkRates(reports) {
   const rxPoints = [];
   const txPoints = [];
@@ -53,6 +58,11 @@ export function renderTimeSeriesChart(host, {
   emptyText,
   height = 178
 }) {
+  chartAbortByHost.get(host)?.abort();
+  const controller = new AbortController();
+  chartAbortByHost.set(host, controller);
+  const { signal } = controller;
+
   const validSeries = (series || []).map((s) => ({
     ...s,
     points: (s.points || [])
@@ -215,11 +225,14 @@ export function renderTimeSeriesChart(host, {
     return cachedRect;
   };
   const onResize = () => { cachedRect = null; };
-  window.addEventListener("resize", onResize, { passive: true });
+  window.addEventListener("resize", onResize, { passive: true, signal });
+  // Scrolling moves the chart without a resize; drop the cached rect
+  // so hover geometry stays aligned.
+  window.addEventListener("scroll", onResize, { passive: true, capture: true, signal });
 
   const onMove = (clientX) => {
     if (!document.body.contains(svg)) {
-      window.removeEventListener("resize", onResize);
+      controller.abort();
       return;
     }
     const rect = cachedRect || measureRect();
