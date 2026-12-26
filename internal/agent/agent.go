@@ -106,10 +106,8 @@ func ensureDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if runtime.GOOS != "windows" {
-		// Best effort: tighten an existing directory too.
-		_ = os.Chmod(dir, 0o700)
-	}
+	// Best effort: tighten an existing directory too.
+	_ = restrictDirPermissions(dir)
 	return nil
 }
 
@@ -143,10 +141,8 @@ func writeSecretFile(path string, data []byte) error {
 		return err
 	}
 	cleanup = false
-	if runtime.GOOS != "windows" {
-		if err := os.Chmod(path, 0o600); err != nil {
-			return err
-		}
+	if err := restrictFilePermissions(path); err != nil {
+		return err
 	}
 	return nil
 }

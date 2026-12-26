@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,5 +53,37 @@ func TestRequireEnrolled(t *testing.T) {
 	}
 	if err := requireEnrolled(dir); err != nil {
 		t.Fatalf("requireEnrolled with device.json: %v", err)
+	}
+}
+
+func TestRotatingFileWriter(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "agent.log")
+	w, err := newRotatingFileWriter(logPath, 50)
+	if err != nil {
+		t.Fatalf("newRotatingFileWriter: %v", err)
+	}
+	defer w.Close()
+
+	chunk := bytes.Repeat([]byte("a"), 30)
+	for i := 0; i < 6; i++ {
+		if _, err := w.Write(chunk); err != nil {
+			t.Fatalf("write %d: %v", i, err)
+		}
+	}
+
+	cur, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read active log: %v", err)
+	}
+	bak, err := os.ReadFile(logPath + ".1")
+	if err != nil {
+		t.Fatalf("read rotated log: %v", err)
+	}
+	if len(cur) > 50 || len(bak) > 50 {
+		t.Fatalf("log sizes exceeded cap: cur=%d bak=%d (max=50)", len(cur), len(bak))
+	}
+	if len(cur) != 30 || len(bak) != 30 {
+		t.Fatalf("unexpected log sizes after rotation: cur=%d bak=%d, want 30/30", len(cur), len(bak))
 	}
 }

@@ -177,28 +177,33 @@ func windowsServiceStateString(state svc.State) string {
 	}
 }
 
-// ServiceStatus reports the SCM state or "not installed".
+// ServiceStatus reports the SCM state or "not installed" using
+// read-only SCM permissions so non-elevated callers can query status.
 func ServiceStatus(ctx context.Context, userMode bool) (string, error) {
-	m, err := connectServiceManager()
+	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return "", fmt.Errorf("open service manager: %w", err)
+	}
+	defer windows.CloseServiceHandle(scm)
+
+	namePtr, err := windows.UTF16PtrFromString(windowsServiceName)
 	if err != nil {
 		return "", err
 	}
-	defer m.Disconnect()
-
-	s, err := m.OpenService(windowsServiceName)
+	h, err := windows.OpenService(scm, namePtr, windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		if isServiceNotExist(err) {
 			return "not installed", nil
 		}
 		return "", fmt.Errorf("open service %s: %w", windowsServiceName, err)
 	}
-	defer s.Close()
+	defer windows.CloseServiceHandle(h)
 
-	st, err := s.Query()
-	if err != nil {
+	var st windows.SERVICE_STATUS
+	if err := windows.QueryServiceStatus(h, &st); err != nil {
 		return "", fmt.Errorf("query service %s: %w", windowsServiceName, err)
 	}
-	return windowsServiceStateString(st.State), nil
+	return windowsServiceStateString(svc.State(st.CurrentState)), nil
 }
 
 type windowsServiceHandler struct {
@@ -254,12 +259,12 @@ func MaybeRunService(dataDir string, intervalSeconds int) (bool, error) {
 	if err := ensureDir(dataDir); err != nil {
 		return true, err
 	}
-	logFile, err := os.OpenFile(filepath.Join(dataDir, "agent.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	logWriter, err := newRotatingFileWriter(filepath.Join(dataDir, "agent.log"), defaultLogMaxBytes)
 	if err != nil {
 		return true, fmt.Errorf("open service log file: %w", err)
 	}
-	defer logFile.Close()
-	logger := slog.New(slog.NewTextHandler(logFile, nil))
+	defer logWriter.Close()
+	logger := slog.New(slog.NewTextHandler(logWriter, nil))
 	handler := &windowsServiceHandler{dataDir: dataDir, intervalSeconds: intervalSeconds, logger: logger}
 	return true, svc.Run(windowsServiceName, handler)
 }
