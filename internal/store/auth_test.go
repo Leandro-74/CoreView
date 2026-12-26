@@ -83,3 +83,43 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("h2 after delete err = %v", err)
 	}
 }
+
+func TestSessionScopePersistence(t *testing.T) {
+	s := openTemp(t)
+	u, err := s.CreateUser("operator", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	// Empty scope defaults to admin.
+	if err := s.CreateSession(Session{
+		IDHash: "admin-h", UserID: u.ID, CreatedAt: at,
+		ExpiresAt: at.Add(7 * 24 * time.Hour), LastSeenAt: at, UserAgent: "browser",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateSession(Session{
+		IDHash: "viewer-h", UserID: u.ID, Scope: SessionScopeViewer, CreatedAt: at,
+		ExpiresAt: at.Add(30 * 24 * time.Hour), LastSeenAt: at, UserAgent: "desktop-app",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	suAdmin, err := s.GetSessionUser("admin-h")
+	if err != nil || suAdmin.Session.Scope != SessionScopeAdmin {
+		t.Fatalf("admin scope = %+v, %v", suAdmin.Session, err)
+	}
+	suViewer, err := s.GetSessionUser("viewer-h")
+	if err != nil || suViewer.Session.Scope != SessionScopeViewer {
+		t.Fatalf("viewer scope = %+v, %v", suViewer.Session, err)
+	}
+	// DeleteUserSessions with empty exceptHash revokes both admin and viewer sessions.
+	if err := s.DeleteUserSessions(u.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetSessionUser("admin-h"); err != ErrNotFound {
+		t.Fatalf("admin session survived revocation: %v", err)
+	}
+	if _, err := s.GetSessionUser("viewer-h"); err != ErrNotFound {
+		t.Fatalf("viewer session survived revocation: %v", err)
+	}
+}

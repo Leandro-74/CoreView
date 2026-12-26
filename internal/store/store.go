@@ -306,6 +306,10 @@ func (s *Store) migrate() error {
 		`ALTER TABLE notification_outbox ADD COLUMN html TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
+	if err := s.addColumnIfMissing("sessions", "scope",
+		`ALTER TABLE sessions ADD COLUMN scope TEXT NOT NULL DEFAULT 'admin'`); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(
 		`INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)`,
 		settingInterval, fmt.Sprint(protocol.DefaultIntervalSecond))

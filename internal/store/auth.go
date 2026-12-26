@@ -37,12 +37,17 @@ type User struct {
 	UpdatedAt    time.Time
 }
 
-// Session is a server-side browser session keyed by the SHA-256
-// hash of the opaque cookie token (the token itself is never
-// stored).
+// Session is a server-side browser/client session keyed by the
+// SHA-256 hash of the opaque token (the token itself is never stored).
+const (
+	SessionScopeAdmin  = "admin"
+	SessionScopeViewer = "viewer"
+)
+
 type Session struct {
 	IDHash     string
 	UserID     string
+	Scope      string
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
 	LastSeenAt time.Time
@@ -160,6 +165,9 @@ func (s *Store) UpdatePasswordHash(userID, passwordHash string, at time.Time) er
 }
 
 func (s *Store) CreateSession(sess Session) error {
+	if sess.Scope == "" {
+		sess.Scope = SessionScopeAdmin
+	}
 	if sess.CreatedAt.IsZero() {
 		sess.CreatedAt = time.Now().UTC()
 	}
@@ -167,9 +175,9 @@ func (s *Store) CreateSession(sess Session) error {
 		sess.LastSeenAt = sess.CreatedAt
 	}
 	_, err := s.db.Exec(`
-		INSERT INTO sessions(id_hash, user_id, created_at, expires_at, last_seen_at, user_agent)
-		VALUES(?, ?, ?, ?, ?, ?)`,
-		sess.IDHash, sess.UserID, fmtTime(sess.CreatedAt),
+		INSERT INTO sessions(id_hash, user_id, scope, created_at, expires_at, last_seen_at, user_agent)
+		VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		sess.IDHash, sess.UserID, sess.Scope, fmtTime(sess.CreatedAt),
 		fmtTime(sess.ExpiresAt), fmtTime(sess.LastSeenAt), sess.UserAgent)
 	return err
 }
@@ -179,17 +187,20 @@ func (s *Store) GetSessionUser(idHash string) (SessionUser, error) {
 	var su SessionUser
 	var created, expires, lastSeen, userCreated, userUpdated string
 	err := s.db.QueryRow(`
-		SELECT s.id_hash, s.user_id, s.created_at, s.expires_at, s.last_seen_at, s.user_agent,
+		SELECT s.id_hash, s.user_id, s.scope, s.created_at, s.expires_at, s.last_seen_at, s.user_agent,
 		       u.id, u.username, u.password_hash, u.created_at, u.updated_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.id_hash = ?`, idHash).Scan(
-		&su.Session.IDHash, &su.Session.UserID, &created, &expires, &lastSeen, &su.Session.UserAgent,
+		&su.Session.IDHash, &su.Session.UserID, &su.Session.Scope, &created, &expires, &lastSeen, &su.Session.UserAgent,
 		&su.User.ID, &su.User.Username, &su.User.PasswordHash, &userCreated, &userUpdated)
 	if err == sql.ErrNoRows {
 		return SessionUser{}, ErrNotFound
 	}
 	if err != nil {
 		return SessionUser{}, err
+	}
+	if su.Session.Scope == "" {
+		su.Session.Scope = SessionScopeAdmin
 	}
 	su.Session.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	su.Session.ExpiresAt, _ = time.Parse(time.RFC3339Nano, expires)
