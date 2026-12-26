@@ -4,6 +4,7 @@
 //
 //	coreview-agent enroll -server http://host:port -code <one-time-code> [-name my-laptop]
 //	coreview-agent run [-server http://host:port] [-interval-seconds 0]
+//	coreview-agent service install|uninstall|status [-data-dir DIR] [-user]
 //
 // The one-time code should be passed via COREVIEW_ENROLL_CODE when
 // possible so it does not land in shell history or process listings.
@@ -38,7 +39,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: coreview-agent <enroll|run|version>")
+		return errors.New("usage: coreview-agent <enroll|run|service|version>")
 	}
 	switch args[0] {
 	case "version":
@@ -48,6 +49,8 @@ func run(args []string) error {
 		return enroll(args[1:])
 	case "run":
 		return runAgent(args[1:])
+	case "service":
+		return serviceCmd(args[1:])
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
@@ -112,9 +115,75 @@ func runAgent(args []string) error {
 			return err
 		}
 	}
+	// Windows: when the SCM launches us as a service, hand off to the
+	// service handler instead of the interactive console loop.
+	if handled, err := agent.MaybeRunService(*dataDir, *interval); handled {
+		return err
+	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	client := agent.NewClient(*serverURL)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	return agent.Run(ctx, client, *dataDir, collector.New(), *interval, logger)
+}
+
+func serviceCmd(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: coreview-agent service <install|uninstall|status>")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+
+	switch args[0] {
+	case "install":
+		fs := flag.NewFlagSet("service install", flag.ExitOnError)
+		dataDir := fs.String("data-dir", agent.DefaultServiceDataDir(), "agent state directory the service will use (must already be enrolled)")
+		userMode := fs.Bool("user", false, "install a per-user systemd service (Linux only; ignored on Windows)")
+		interval := fs.Int("interval-seconds", 0, "pin local interval in the service definition; 0 = follow server setting")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if *interval != 0 {
+			if err := protocol.ValidateSettings(protocol.Settings{ReportIntervalSeconds: *interval}); err != nil {
+				return err
+			}
+		}
+		opts := agent.ServiceInstallOptions{
+			DataDir:         *dataDir,
+			IntervalSeconds: *interval,
+			UserMode:        *userMode,
+		}
+		if err := agent.InstallService(ctx, opts); err != nil {
+			return err
+		}
+		fmt.Printf("installed and started CoreView Agent service (data-dir=%s)\n", opts.DataDir)
+		return nil
+	case "uninstall":
+		fs := flag.NewFlagSet("service uninstall", flag.ExitOnError)
+		userMode := fs.Bool("user", false, "remove the per-user systemd service (Linux only; ignored on Windows)")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if err := agent.UninstallService(ctx, *userMode); err != nil {
+			return err
+		}
+		fmt.Println("uninstalled CoreView Agent service")
+		return nil
+	case "status":
+		fs := flag.NewFlagSet("service status", flag.ExitOnError)
+		userMode := fs.Bool("user", false, "report the per-user systemd service (Linux only; ignored on Windows)")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		status, err := agent.ServiceStatus(ctx, *userMode)
+		if err != nil {
+			return err
+		}
+		fmt.Println("coreview-agent service:", status)
+		return nil
+	default:
+		return fmt.Errorf("unknown service command %q", args[0])
+	}
 }
