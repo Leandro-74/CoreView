@@ -230,11 +230,9 @@ const DICT = {
     "appearance.language": "Language",
     "appearance.language_desc": "Interface language for labels and menus.",
 
-    "collection.interval": "Agent report interval",
-    "collection.interval_desc": "How often enrolled agents send telemetry (1–3600 seconds).",
-    "collection.refresh": "Dashboard auto-refresh",
-    "collection.refresh_desc": "Pauses automatically when this tab is hidden.",
-    "collection.saved": "Report interval updated",
+    "collection.interval": "Collection & dashboard interval",
+    "collection.interval_desc": "Agents send telemetry and the dashboard refreshes at this cadence (1–3600 seconds). Pauses automatically when this tab is hidden.",
+    "collection.saved": "Collection interval updated",
 
     "notify.title": "Notification channels",
     "notify.desc": "Channels are configured via server environment variables; secrets stay on the server.",
@@ -285,6 +283,7 @@ const DICT = {
     "account.bearer_note": "Password changes are only available when signed in with a dashboard account session.",
 
     "common.save": "Save",
+    "common.saving": "Saving…",
     "common.cancel": "Cancel",
     "common.close": "Close",
     "common.delete": "Delete",
@@ -523,11 +522,9 @@ const DICT = {
     "appearance.language": "Idioma",
     "appearance.language_desc": "Idioma exibido na interface.",
 
-    "collection.interval": "Intervalo de coleta do agente",
-    "collection.interval_desc": "Frequência com que os agentes enviam telemetria (1–3600 segundos).",
-    "collection.refresh": "Atualização do painel",
-    "collection.refresh_desc": "Pausa automaticamente quando esta aba fica oculta.",
-    "collection.saved": "Intervalo de coleta atualizado",
+    "collection.interval": "Intervalo de coleta e atualização",
+    "collection.interval_desc": "Frequência de envio dos agentes e de atualização do painel (1–3600 segundos). Pausa automaticamente quando esta aba fica oculta.",
+    "collection.saved": "Intervalo atualizado",
 
     "notify.title": "Canais de notificação",
     "notify.desc": "Configurados via variáveis de ambiente no servidor; segredos nunca são expostos.",
@@ -578,6 +575,7 @@ const DICT = {
     "account.bearer_note": "Alteração de senha disponível apenas em sessões iniciadas com usuário e senha.",
 
     "common.save": "Salvar",
+    "common.saving": "Salvando…",
     "common.cancel": "Cancelar",
     "common.close": "Fechar",
     "common.delete": "Excluir",

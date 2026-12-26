@@ -1,18 +1,6 @@
 import { api, ApiError } from "./api.js";
 
-const REFRESH_KEY = "coreview.refreshMs";
 const DEVICE_KEY = "coreview.selectedDeviceId";
-
-function readStoredNumber(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw === null) return fallback;
-    const n = Number(raw);
-    return Number.isFinite(n) && n >= 0 ? n : fallback;
-  } catch (_) {
-    return fallback;
-  }
-}
 
 function readStoredString(key, fallback) {
   try {
@@ -42,7 +30,6 @@ export const store = {
   settings: null,
   reportSettings: null,
   channels: [],
-  refreshMs: readStoredNumber(REFRESH_KEY, 5000),
   paused: false,
   lastSyncedAt: null,
   rateLimited: false,
@@ -51,7 +38,9 @@ export const store = {
 
 const listeners = new Set();
 let pollTimer = null;
+let scheduledIntervalMs = 0;
 let inFlight = false;
+let lastSlowSyncMs = 0;
 
 export function subscribe(fn) {
   listeners.add(fn);
@@ -62,6 +51,18 @@ export function notify() {
   for (const fn of listeners) {
     fn(store);
   }
+}
+
+export function getIntervalSeconds() {
+  const sec = Number(store.settings?.report_interval_seconds);
+  return Number.isFinite(sec) && sec >= 1 ? Math.round(sec) : 1;
+}
+
+export function setServerInterval(seconds) {
+  const clamped = Math.max(1, Math.min(3600, Math.round(Number(seconds) || 1)));
+  store.settings = { ...(store.settings || {}), report_interval_seconds: clamped };
+  schedulePoll();
+  notify();
 }
 
 export function setSelectedDevice(id) {
@@ -75,46 +76,85 @@ export function setSelectedDevice(id) {
   notify();
 }
 
-export function setRefreshMs(ms) {
-  store.refreshMs = Number(ms);
-  try {
-    localStorage.setItem(REFRESH_KEY, String(store.refreshMs));
-  } catch (_) {}
-  schedulePoll();
-  notify();
-}
-
 export function togglePaused() {
   store.paused = !store.paused;
   schedulePoll();
   notify();
 }
 
+const WINDOW_MS = {
+  "15m": 15 * 60 * 1000,
+  "1h": 60 * 60 * 1000,
+  "6h": 6 * 60 * 60 * 1000,
+  "24h": 24 * 60 * 60 * 1000,
+  "7d": 7 * 24 * 60 * 60 * 1000,
+  "30d": 30 * 24 * 60 * 60 * 1000
+};
+
 export function windowSinceISO(winKey) {
-  const now = Date.now();
-  const map = {
-    "15m": 15 * 60 * 1000,
-    "1h": 60 * 60 * 1000,
-    "6h": 6 * 60 * 60 * 1000,
-    "24h": 24 * 60 * 60 * 1000,
-    "7d": 7 * 24 * 60 * 60 * 1000,
-    "30d": 30 * 24 * 60 * 60 * 1000
-  };
-  const ms = map[winKey];
-  return ms ? new Date(now - ms).toISOString() : "";
+  const ms = WINDOW_MS[winKey];
+  return ms ? new Date(Date.now() - ms).toISOString() : "";
+}
+
+function appendLatestReport(report, winKey) {
+  if (!report) return;
+  const list = store.reports || [];
+  const last = list[list.length - 1];
+  const isSame = last &&
+    last.boot_id === report.boot_id &&
+    last.agent_start_id === report.agent_start_id &&
+    last.seq === report.seq &&
+    last.ingested_at === report.ingested_at;
+  if (!isSame) {
+    list.push(report);
+  }
+  const span = WINDOW_MS[winKey];
+  if (span) {
+    const cutoff = Date.now() - span;
+    while (list.length > 1) {
+      const ts = Date.parse(list[0].ingested_at);
+      if (Number.isFinite(ts) && ts < cutoff) list.shift();
+      else break;
+    }
+  }
+  store.reports = list;
+}
+
+function syncDeviceInFleet(detail) {
+  if (!detail || !Array.isArray(store.devices)) return;
+  const idx = store.devices.findIndex((d) => d.id === detail.id);
+  if (idx >= 0) {
+    const { latest_report: _ignored, ...view } = detail;
+    store.devices[idx] = view;
+  }
 }
 
 export async function refreshData(forceAll = false) {
   if (!store.user || inFlight) return;
   inFlight = true;
+  const now = Date.now();
+  const prevIntervalSec = getIntervalSeconds();
+  const slowPeriodMs = Math.max(prevIntervalSec * 5000, 10000);
+  const doSlow = forceAll || !store.settings || (now - lastSlowSyncMs >= slowPeriodMs);
+
   try {
-    const [devices, firingIncidents] = await Promise.all([
-      api.listDevices(),
-      api.listIncidents({ state: "firing", limit: 200 })
-    ]);
-    store.devices = Array.isArray(devices) ? devices : [];
-    const firingList = Array.isArray(firingIncidents) ? firingIncidents : [];
-    store.firingBadgeCount = firingList.filter((i) => !i.acked_at).length;
+    if (doSlow) {
+      const [devices, firingIncidents, settings] = await Promise.all([
+        api.listDevices(),
+        api.listIncidents({ state: "firing", limit: 200 }),
+        api.getSettings()
+      ]);
+      store.devices = Array.isArray(devices) ? devices : [];
+      const firingList = Array.isArray(firingIncidents) ? firingIncidents : [];
+      store.firingBadgeCount = firingList.filter((i) => !i.acked_at).length;
+      if (settings && typeof settings.report_interval_seconds === "number") {
+        store.settings = settings;
+      }
+      if (!store.selectedDeviceId && store.route === "overview") {
+        store.incidents = firingList;
+      }
+      lastSlowSyncMs = Date.now();
+    }
 
     if (store.selectedDeviceId && !store.devices.some((d) => d.id === store.selectedDeviceId)) {
       store.selectedDeviceId = "";
@@ -125,53 +165,74 @@ export async function refreshData(forceAll = false) {
 
     if (store.route === "overview") {
       if (activeId) {
-        const since15m = windowSinceISO("15m");
-        const [detail, reports, timeline] = await Promise.all([
-          api.getDevice(activeId),
-          api.getReports(activeId, { since: since15m, order: "asc", limit: 300 }),
-          api.getTimeline(activeId, { limit: 15 })
-        ]);
-        store.deviceDetail = detail;
-        store.reports = Array.isArray(reports) ? reports : [];
-        store.timeline = Array.isArray(timeline) ? timeline : [];
-      } else {
-        store.incidents = firingList;
+        if (forceAll || store.reports.length === 0) {
+          const since15m = windowSinceISO("15m");
+          const [detail, reports, timeline] = await Promise.all([
+            api.getDevice(activeId),
+            api.getReports(activeId, { since: since15m, order: "asc", limit: 300 }),
+            api.getTimeline(activeId, { limit: 15 })
+          ]);
+          store.deviceDetail = detail;
+          syncDeviceInFleet(detail);
+          store.reports = Array.isArray(reports) ? reports : [];
+          store.timeline = Array.isArray(timeline) ? timeline : [];
+        } else {
+          const detail = await api.getDevice(activeId);
+          store.deviceDetail = detail;
+          syncDeviceInFleet(detail);
+          appendLatestReport(detail?.latest_report, "15m");
+          if (doSlow) {
+            store.timeline = (await api.getTimeline(activeId, { limit: 15 })) || [];
+          }
+        }
+      } else if (!doSlow) {
+        store.devices = (await api.listDevices()) || [];
       }
     } else if (store.route === "metrics" && activeId) {
-      const since = windowSinceISO(store.reportsWindow);
-      const [detail, reports] = await Promise.all([
-        api.getDevice(activeId),
-        api.getReports(activeId, { since, order: "asc", limit: 2000 })
-      ]);
-      store.deviceDetail = detail;
-      store.reports = Array.isArray(reports) ? reports : [];
+      if (forceAll || store.reports.length === 0) {
+        const since = windowSinceISO(store.reportsWindow);
+        const [detail, reports] = await Promise.all([
+          api.getDevice(activeId),
+          api.getReports(activeId, { since, order: "asc", limit: 2000 })
+        ]);
+        store.deviceDetail = detail;
+        syncDeviceInFleet(detail);
+        store.reports = Array.isArray(reports) ? reports : [];
+      } else {
+        const detail = await api.getDevice(activeId);
+        store.deviceDetail = detail;
+        syncDeviceInFleet(detail);
+        appendLatestReport(detail?.latest_report, store.reportsWindow);
+      }
     } else if (store.route === "timeline" && activeId) {
       const since = windowSinceISO(store.timelineWindow);
-      const timeline = await api.getTimeline(activeId, { since, limit: 1000 });
-      store.timeline = Array.isArray(timeline) ? timeline : [];
+      store.timeline = (await api.getTimeline(activeId, { since, limit: 1000 })) || [];
     } else if (store.route === "incidents") {
       const params = { limit: 500 };
       if (store.incidentFilter !== "all") params.state = store.incidentFilter;
       if (store.incidentScope === "selected" && activeId) params.device_id = activeId;
       store.incidents = (await api.listIncidents(params)) || [];
-    } else if (store.route === "rules" && (forceAll || store.rules.length === 0)) {
+    } else if (store.route === "rules" && (forceAll || store.rules.length === 0 || doSlow)) {
       store.rules = (await api.listRules()) || [];
-    } else if (store.route === "settings" && (forceAll || !store.settings)) {
-      const [settings, reportSettings, channels] = await Promise.all([
-        api.getSettings(),
+    } else if (store.route === "settings" && (forceAll || !store.reportSettings)) {
+      const [reportSettings, channels] = await Promise.all([
         api.getReportSettings(),
         api.listNotifyChannels()
       ]);
-      store.settings = settings;
       store.reportSettings = reportSettings;
       store.channels = Array.isArray(channels) ? channels : [];
     }
 
+    const wasRateLimited = store.rateLimited;
     store.rateLimited = false;
     store.lastSyncedAt = new Date();
+    if (wasRateLimited || getIntervalSeconds() !== prevIntervalSec) {
+      schedulePoll();
+    }
   } catch (err) {
     if (err instanceof ApiError && err.status === 429) {
       store.rateLimited = true;
+      schedulePoll();
     } else if (!(err instanceof ApiError && err.status === 401)) {
       console.error("sync error", err);
     }
@@ -183,28 +244,42 @@ export async function refreshData(forceAll = false) {
 }
 
 export function schedulePoll() {
+  const baseMs = getIntervalSeconds() * 1000;
+  const targetMs = store.rateLimited ? Math.max(baseMs * 4, 10000) : baseMs;
+
+  if (!store.user || store.paused) {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+      scheduledIntervalMs = 0;
+    }
+    return;
+  }
+
+  if (pollTimer && scheduledIntervalMs === targetMs) {
+    return;
+  }
   if (pollTimer) {
     clearInterval(pollTimer);
-    pollTimer = null;
   }
-  if (!store.user || store.paused || store.refreshMs <= 0) return;
-  const interval = store.rateLimited ? Math.max(store.refreshMs * 3, 15000) : store.refreshMs;
+  scheduledIntervalMs = targetMs;
   pollTimer = setInterval(() => {
     if (!document.hidden) {
       refreshData(false);
     }
-  }, interval);
+  }, targetMs);
 }
 
 export function stopPolling() {
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
+    scheduledIntervalMs = 0;
   }
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && store.user && !store.paused && store.refreshMs > 0) {
+  if (!document.hidden && store.user && !store.paused) {
     refreshData(false);
   }
 });

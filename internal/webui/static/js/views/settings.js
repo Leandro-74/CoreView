@@ -4,7 +4,7 @@ import { showToast } from "../components/toast.js";
 import { esc, formatRelative } from "../format.js";
 import { getLang, setLang, t } from "../i18n.js";
 import { deviceClassIcon, icon } from "../icons.js";
-import { refreshData, setRefreshMs, store } from "../state.js";
+import { getIntervalSeconds, refreshData, setServerInterval, store } from "../state.js";
 
 const TABS = [
   { id: "appearance", icon: "sun" },
@@ -117,15 +117,8 @@ function renderAppearance(pane, ctx) {
 }
 
 function renderCollection(pane) {
-  const interval = store.settings?.report_interval_seconds ?? 1;
+  const interval = getIntervalSeconds();
   const presets = [1, 5, 15, 30, 60];
-  const refreshOpts = [
-    { ms: 3000, label: "3s" },
-    { ms: 5000, label: "5s" },
-    { ms: 10000, label: "10s" },
-    { ms: 30000, label: "30s" },
-    { ms: 0, label: t("sync.manual") }
-  ];
 
   pane.innerHTML = `
     <div class="adw-group">
@@ -135,27 +128,14 @@ function renderCollection(pane) {
           <div class="adw-row-desc">${esc(t("collection.interval_desc"))}</div>
         </div>
         <div class="adw-row-end" style="flex-wrap:wrap;justify-content:space-between">
-          <div class="segmented">
+          <div class="segmented" role="group" aria-label="${esc(t("collection.interval"))}">
             ${presets.map((p) => `<button type="button" class="segmented-btn ${interval === p ? "is-active" : ""}" data-int-preset="${p}">${p}s</button>`).join("")}
           </div>
           <form id="interval-form" style="display:flex;align-items:center;gap:8px">
-            <input class="input input-sm tabular" id="interval-input" type="number" min="1" max="3600" value="${interval}" style="width:86px">
+            <label class="field-label" for="interval-input" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">${esc(t("collection.interval"))}</label>
+            <input class="input input-sm tabular" id="interval-input" name="report_interval_seconds" type="number" inputmode="numeric" min="1" max="3600" value="${interval}" style="width:86px">
             <button type="submit" class="btn btn-primary btn-sm" id="interval-save-btn">${esc(t("common.save"))}</button>
           </form>
-        </div>
-      </div>
-
-      <div class="adw-row" style="flex-direction:column;align-items:stretch;gap:12px">
-        <div class="adw-row-main">
-          <div class="adw-row-title">${esc(t("collection.refresh"))}</div>
-          <div class="adw-row-desc">${esc(t("collection.refresh_desc"))}</div>
-        </div>
-        <div class="adw-row-end">
-          <div class="segmented">
-            ${refreshOpts.map((o) => `
-              <button type="button" class="segmented-btn ${store.refreshMs === o.ms ? "is-active" : ""}" data-refresh-ms="${o.ms}">${esc(o.label)}</button>
-            `).join("")}
-          </div>
         </div>
       </div>
     </div>
@@ -176,22 +156,17 @@ function renderCollection(pane) {
     const val = Math.max(1, Math.min(3600, Math.round(Number(input.value) || 1)));
     input.value = String(val);
     saveBtn.disabled = true;
+    saveBtn.textContent = t("common.saving");
     try {
       const updated = await api.putSettings(val);
-      store.settings = updated;
+      setServerInterval(updated.report_interval_seconds);
       showToast(t("collection.saved"), "success");
       renderCollection(pane);
     } catch (err) {
       showToast(err.message || t("common.unknown_error"), "error");
       saveBtn.disabled = false;
+      saveBtn.textContent = t("common.save");
     }
-  });
-
-  pane.querySelectorAll("[data-refresh-ms]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      setRefreshMs(Number(btn.dataset.refreshMs));
-      renderCollection(pane);
-    });
   });
 }
 

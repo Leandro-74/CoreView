@@ -2,6 +2,7 @@ import { esc, formatRelative } from "../format.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
 import {
+  getIntervalSeconds,
   refreshData,
   setSelectedDevice,
   store,
@@ -172,9 +173,7 @@ export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) 
     ? t("sync.rate_limited")
     : store.paused
       ? t("sync.paused")
-      : store.refreshMs <= 0
-        ? t("sync.manual")
-        : t("sync.live", { sec: Math.round(store.refreshMs / 1000) });
+      : t("sync.live", { sec: getIntervalSeconds() });
 
   root.innerHTML = `
     <div class="workspace" id="workspace-shell">
@@ -334,9 +333,7 @@ export function updateSidebarChrome(root) {
       ? t("sync.rate_limited")
       : store.paused
         ? t("sync.paused")
-        : store.refreshMs <= 0
-          ? t("sync.manual")
-          : t("sync.live", { sec: Math.round(store.refreshMs / 1000) });
+        : t("sync.live", { sec: getIntervalSeconds() });
   }
   const pauseBtn = root.querySelector("#sync-pause-btn");
   if (pauseBtn) {
