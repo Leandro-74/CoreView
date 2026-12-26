@@ -11,12 +11,18 @@ import {
 } from "../state.js";
 
 let popoverEl = null;
+let popoverTrigger = null;
 let popoverSearch = "";
 
-function closePopover() {
+function closePopover(restoreFocus = false) {
   if (popoverEl) {
     popoverEl.remove();
     popoverEl = null;
+  }
+  if (popoverTrigger) {
+    popoverTrigger.setAttribute("aria-expanded", "false");
+    if (restoreFocus) popoverTrigger.focus();
+    popoverTrigger = null;
   }
 }
 
@@ -50,13 +56,17 @@ function activeSelectionMeta() {
 
 function openPopover(anchorBtn, onAddDevice, onNavigate) {
   if (popoverEl) {
-    closePopover();
+    closePopover(false);
     return;
   }
+  popoverTrigger = anchorBtn;
+  anchorBtn.setAttribute("aria-expanded", "true");
   const rect = anchorBtn.getBoundingClientRect();
   const pop = document.createElement("div");
+  pop.id = "device-popover";
   pop.className = "device-popover";
   pop.setAttribute("role", "listbox");
+  pop.setAttribute("aria-label", t("device.selector"));
   pop.style.left = `${Math.max(8, rect.left)}px`;
   pop.style.top = `${Math.min(window.innerHeight - 120, rect.bottom + 6)}px`;
   pop.style.width = `${Math.max(264, rect.width + 20)}px`;
@@ -73,7 +83,7 @@ function openPopover(anchorBtn, onAddDevice, onNavigate) {
     if (!listHost) return;
 
     const allRow = `
-      <button type="button" class="device-option ${store.selectedDeviceId === "" ? "is-selected" : ""}" data-dev-id="">
+      <button type="button" class="device-option ${store.selectedDeviceId === "" ? "is-selected" : ""}" data-dev-id="" role="option" aria-selected="${store.selectedDeviceId === "" ? "true" : "false"}">
         <span class="device-option-main">
           <span class="status-dot ${fleetDotState(devices)}"></span>
           <span class="device-picker-text">
@@ -102,7 +112,7 @@ function openPopover(anchorBtn, onAddDevice, onNavigate) {
     listHost.querySelectorAll("[data-dev-id]").forEach((opt) => {
       opt.addEventListener("click", () => {
         const nextId = opt.dataset.devId;
-        closePopover();
+        closePopover(true);
         setSelectedDevice(nextId);
         if (store.route === "settings") {
           onNavigate("overview");
@@ -116,7 +126,7 @@ function openPopover(anchorBtn, onAddDevice, onNavigate) {
   pop.innerHTML = `
     ${store.devices.length > 5 ? `
       <div class="device-popover-search">
-        <input class="input input-sm" type="search" placeholder="${esc(t("device.search"))}" value="${esc(popoverSearch)}">
+        <input class="input input-sm" type="search" name="device_filter" autocomplete="off" spellcheck="false" aria-label="${esc(t("device.search"))}" placeholder="${esc(t("device.search"))}" value="${esc(popoverSearch)}">
       </div>
     ` : ""}
     <div class="device-popover-list"></div>
@@ -132,6 +142,25 @@ function openPopover(anchorBtn, onAddDevice, onNavigate) {
   popoverEl = pop;
   renderList();
 
+  pop.addEventListener("keydown", (e) => {
+    const items = Array.from(pop.querySelectorAll(".device-option"));
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[(idx + 1) % items.length].focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(idx <= 0 ? items.length - 1 : idx - 1)].focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1].focus();
+    }
+  });
+
   const searchInput = pop.querySelector('input[type="search"]');
   if (searchInput) {
     searchInput.focus();
@@ -139,10 +168,12 @@ function openPopover(anchorBtn, onAddDevice, onNavigate) {
       popoverSearch = searchInput.value;
       renderList();
     });
+  } else {
+    (pop.querySelector(".device-option.is-selected") || pop.querySelector(".device-option"))?.focus();
   }
 
   pop.querySelector("#popover-add-device")?.addEventListener("click", () => {
-    closePopover();
+    closePopover(false);
     onAddDevice();
   });
 }
@@ -151,11 +182,11 @@ document.addEventListener("click", (e) => {
   if (!popoverEl) return;
   if (popoverEl.contains(e.target)) return;
   if (e.target.closest("#device-picker-trigger")) return;
-  closePopover();
+  closePopover(false);
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closePopover();
+  if (e.key === "Escape" && popoverEl) closePopover(true);
 });
 
 export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) {

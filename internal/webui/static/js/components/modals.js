@@ -18,6 +18,11 @@ function showDialogHtml(html, onMount) {
   const dlg = dialogEl();
   if (!dlg) return;
   dlg.innerHTML = html;
+  const heading = dlg.querySelector(".dialog-title");
+  if (heading) {
+    if (!heading.id) heading.id = "app-dialog-title";
+    dlg.setAttribute("aria-labelledby", heading.id);
+  }
   dlg.querySelectorAll("[data-dlg-close]").forEach((btn) => {
     btn.addEventListener("click", closeDialog);
   });
@@ -103,16 +108,16 @@ export function openIncidentWindowDialog({ mode, incident, onDone }) {
 
         <div class="field">
           <label class="field-label" for="inc-until">${esc(t("incidents.custom_until"))}</label>
-          <input class="input tabular" id="inc-until" type="datetime-local" value="${esc(toLocalInputValue(defaultUntil))}" required>
+          <input class="input tabular" id="inc-until" name="until" type="datetime-local" value="${esc(toLocalInputValue(defaultUntil))}" required>
         </div>
 
         <div class="field">
           <label class="field-label" for="inc-reason">${esc(t("incidents.reason"))}</label>
-          <input class="input" id="inc-reason" type="text" placeholder="${esc(isSilence ? "" : t("incidents.reason_optional"))}" ${isSilence ? "required" : ""}>
+          <input class="input" id="inc-reason" name="reason" type="text" autocomplete="off" placeholder="${esc(isSilence ? "" : t("incidents.reason_optional"))}" ${isSilence ? "required" : ""}>
           ${isSilence ? `<span class="field-hint">${esc(t("incidents.reason_required"))}</span>` : ""}
         </div>
 
-        <div class="field-error" id="inc-win-err" role="alert"></div>
+        <div class="field-error" id="inc-win-err" role="alert" aria-live="polite"></div>
       </div>
       <div class="dialog-foot">
         <button type="button" class="btn btn-secondary" data-dlg-close>${esc(t("common.cancel"))}</button>
@@ -139,12 +144,14 @@ export function openIncidentWindowDialog({ mode, incident, onDone }) {
       errEl.textContent = "";
       const dt = new Date(untilInput.value);
       if (Number.isNaN(dt.getTime()) || dt.getTime() <= Date.now()) {
-        errEl.textContent = "Target time must be in the future.";
+        errEl.textContent = t("incidents.err_future");
+        untilInput.focus();
         return;
       }
       const reason = reasonInput.value.trim();
       if (isSilence && !reason) {
         errEl.textContent = t("incidents.reason_required");
+        reasonInput.focus();
         return;
       }
       submitBtn.disabled = true;
@@ -206,20 +213,20 @@ export function openRuleDialog({ rule, devices, onDone }) {
       <div class="dialog-body">
         <div class="field">
           <label class="field-label" for="rule-name">${esc(t("rules.field.name"))}</label>
-          <input class="input" id="rule-name" type="text" value="${esc(initial.name)}" required>
+          <input class="input" id="rule-name" name="name" type="text" autocomplete="off" value="${esc(initial.name)}" required>
         </div>
 
         <div class="form-grid-2">
           <div class="field">
             <label class="field-label" for="rule-type">${esc(t("rules.field.type"))}</label>
-            <select class="select" id="rule-type">
+            <select class="select" id="rule-type" name="type">
               <option value="metric_threshold" ${initial.type === "metric_threshold" ? "selected" : ""}>${esc(t("rules.type.metric_threshold"))}</option>
               <option value="heartbeat_loss" ${initial.type === "heartbeat_loss" ? "selected" : ""}>${esc(t("rules.type.heartbeat_loss"))}</option>
             </select>
           </div>
           <div class="field">
             <label class="field-label" for="rule-severity">${esc(t("rules.field.severity"))}</label>
-            <select class="select" id="rule-severity">
+            <select class="select" id="rule-severity" name="severity">
               <option value="info" ${initial.severity === "info" ? "selected" : ""}>info</option>
               <option value="warning" ${initial.severity === "warning" ? "selected" : ""}>warning</option>
               <option value="critical" ${initial.severity === "critical" ? "selected" : ""}>critical</option>
@@ -229,7 +236,7 @@ export function openRuleDialog({ rule, devices, onDone }) {
 
         <div class="field">
           <label class="field-label" for="rule-device">${esc(t("rules.field.device"))}</label>
-          <select class="select" id="rule-device">
+          <select class="select" id="rule-device" name="device_id">
             <option value="" ${!initial.device_id ? "selected" : ""}>${esc(t("rules.all_devices"))}</option>
             ${(devices || []).map((d) => `
               <option value="${esc(d.id)}" ${initial.device_id === d.id ? "selected" : ""}>${esc(d.name)}</option>
@@ -241,13 +248,13 @@ export function openRuleDialog({ rule, devices, onDone }) {
           <div class="form-grid-2">
             <div class="field">
               <label class="field-label" for="rule-metric">${esc(t("rules.field.metric"))}</label>
-              <select class="select" id="rule-metric">
+              <select class="select" id="rule-metric" name="metric">
                 ${METRICS.map((m) => `<option value="${m.value}" ${(initial.metric || "cpu_percent") === m.value ? "selected" : ""}>${esc(m.label)}</option>`).join("")}
               </select>
             </div>
             <div class="field">
               <label class="field-label" for="rule-op">${esc(t("rules.field.operator"))}</label>
-              <select class="select" id="rule-op">
+              <select class="select" id="rule-op" name="operator">
                 ${OPERATORS.map((o) => `<option value="${o.value}" ${(initial.operator || "gt") === o.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}
               </select>
             </div>
@@ -256,11 +263,11 @@ export function openRuleDialog({ rule, devices, onDone }) {
           <div class="form-grid-2">
             <div class="field">
               <label class="field-label" for="rule-threshold">${esc(t("rules.field.threshold"))}</label>
-              <input class="input tabular" id="rule-threshold" type="number" step="any" value="${esc(initial.threshold)}">
+              <input class="input tabular" id="rule-threshold" name="threshold" type="number" inputmode="decimal" step="any" value="${esc(initial.threshold)}">
             </div>
             <div class="field">
               <label class="field-label" for="rule-hysteresis">${esc(t("rules.field.hysteresis"))}</label>
-              <input class="input tabular" id="rule-hysteresis" type="number" min="0" step="any" value="${esc(initial.hysteresis)}">
+              <input class="input tabular" id="rule-hysteresis" name="hysteresis" type="number" inputmode="decimal" min="0" step="any" value="${esc(initial.hysteresis)}">
             </div>
           </div>
         </div>
@@ -272,20 +279,20 @@ export function openRuleDialog({ rule, devices, onDone }) {
         <div class="form-grid-2">
           <div class="field">
             <label class="field-label" for="rule-for">${esc(t("rules.field.for_seconds"))}</label>
-            <input class="input tabular" id="rule-for" type="number" min="0" step="1" value="${esc(initial.for_seconds)}">
+            <input class="input tabular" id="rule-for" name="for_seconds" type="number" inputmode="numeric" min="0" step="1" value="${esc(initial.for_seconds)}">
           </div>
           <div class="field">
             <label class="field-label" for="rule-repeat">${esc(t("rules.field.repeat"))}</label>
-            <input class="input tabular" id="rule-repeat" type="number" min="1" step="1" value="${esc(initial.repeat_interval_seconds || 14400)}">
+            <input class="input tabular" id="rule-repeat" name="repeat_interval_seconds" type="number" inputmode="numeric" min="1" step="1" value="${esc(initial.repeat_interval_seconds || 14400)}">
           </div>
         </div>
 
         <div class="adw-row" style="padding:10px 12px;border:1px solid var(--border-subtle);border-radius:var(--radius-sm)">
-          <span style="font-size:13px;font-weight:500">${esc(t("rules.field.enabled"))}</span>
-          <button type="button" class="switch" id="rule-enabled-sw" role="switch" aria-checked="${initial.enabled ? "true" : "false"}"></button>
+          <span id="rule-enabled-label" style="font-size:13px;font-weight:500">${esc(t("rules.field.enabled"))}</span>
+          <button type="button" class="switch" id="rule-enabled-sw" role="switch" aria-labelledby="rule-enabled-label" aria-checked="${initial.enabled ? "true" : "false"}"></button>
         </div>
 
-        <div class="field-error" id="rule-err" role="alert"></div>
+        <div class="field-error" id="rule-err" role="alert" aria-live="polite"></div>
       </div>
       <div class="dialog-foot">
         <button type="button" class="btn btn-secondary" data-dlg-close>${esc(t("common.cancel"))}</button>
@@ -330,10 +337,12 @@ export function openRuleDialog({ rule, devices, onDone }) {
         enabled: enabledSw.getAttribute("aria-checked") === "true"
       };
       if (!payload.name) {
-        errEl.textContent = "Rule name is required.";
+        errEl.textContent = t("rules.err_name");
+        dlg.querySelector("#rule-name")?.focus();
         return;
       }
       saveBtn.disabled = true;
+      saveBtn.textContent = t("common.saving");
       try {
         if (isEdit) {
           await api.updateRule(rule.id, payload);
@@ -414,8 +423,8 @@ export async function openEnrollDialog({ onDone } = {}) {
               <span class="pill tabular" id="enroll-countdown"></span>
             </div>
             <div class="code-box">
-              <code id="enroll-code-val">${esc(data.code)}</code>
-              <button type="button" class="btn btn-ghost btn-icon" id="copy-enroll-code" title="${esc(t("common.copy"))}">${icon("copy", "icon-sm")}</button>
+              <code id="enroll-code-val" translate="no">${esc(data.code)}</code>
+              <button type="button" class="btn btn-ghost btn-icon" id="copy-enroll-code" title="${esc(t("common.copy"))}" aria-label="${esc(t("common.copy"))}">${icon("copy", "icon-sm")}</button>
             </div>
           </div>
 
@@ -430,7 +439,7 @@ export async function openEnrollDialog({ onDone } = {}) {
                 <span>${esc(t("common.copy"))}</span>
               </button>
             </div>
-            <div class="code-box"><code id="enroll-cmd-code">${esc(linuxCmd)}</code></div>
+            <div class="code-box"><code id="enroll-cmd-code" translate="no">${esc(linuxCmd)}</code></div>
           </div>
         </div>
         <div class="dialog-foot">
@@ -484,7 +493,7 @@ export async function openEnrollDialog({ onDone } = {}) {
       showDialogHtml(`
         <div class="dialog-head">
           <h2 class="dialog-title">${esc(t("enroll.title"))}</h2>
-          <button type="button" class="btn btn-ghost btn-icon" data-dlg-close>${icon("x", "icon-sm")}</button>
+          <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
         </div>
         <div class="dialog-body"><p class="field-error">${esc(err.message || t("common.unknown_error"))}</p></div>
         <div class="dialog-foot"><button type="button" class="btn btn-primary" data-dlg-close>${esc(t("common.close"))}</button></div>

@@ -58,13 +58,13 @@ function renderAppearance(pane, ctx) {
               const color = info[resolved];
               const active = prefs.accent === key;
               return `
-                <button type="button" class="swatch-btn ${active ? "is-active" : ""}" data-accent-key="${key}" title="${esc(info.label)}" style="background:${color}">
+                <button type="button" class="swatch-btn ${active ? "is-active" : ""}" data-accent-key="${key}" title="${esc(info.label)}" aria-label="${esc(info.label)}" aria-pressed="${active ? "true" : "false"}" style="background:${color}">
                   ${active ? icon("check", "icon-sm") : ""}
                 </button>
               `;
             }).join("")}
             <label class="swatch-btn ${prefs.accent === "custom" ? "is-active" : ""}" title="${esc(t("appearance.custom"))}" style="background:${esc(prefs.accentCustom)};position:relative;overflow:hidden">
-              <input type="color" id="custom-accent-input" value="${esc(prefs.accentCustom)}" style="opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer">
+              <input type="color" id="custom-accent-input" aria-label="${esc(t("appearance.custom"))}" value="${esc(prefs.accentCustom)}" style="opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer">
               ${prefs.accent === "custom" ? icon("check", "icon-sm") : ""}
             </label>
           </div>
@@ -254,14 +254,14 @@ function renderReports(pane) {
 
     <form id="reports-form" class="panel panel-pad" style="display:flex;flex-direction:column;gap:14px">
       <div class="adw-row" style="padding:0 0 12px;border-bottom:1px solid var(--divider)">
-        <span style="font-weight:500">${esc(t("reports.enabled"))}</span>
-        <button type="button" class="switch" id="rep-enabled" role="switch" aria-checked="${rs.enabled ? "true" : "false"}"></button>
+        <span id="rep-enabled-label" style="font-weight:500">${esc(t("reports.enabled"))}</span>
+        <button type="button" class="switch" id="rep-enabled" role="switch" aria-labelledby="rep-enabled-label" aria-checked="${rs.enabled ? "true" : "false"}"></button>
       </div>
 
       <div class="field">
         <label class="field-label" for="rep-tz">${esc(t("reports.timezone"))}</label>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <input class="input" id="rep-tz" type="text" value="${esc(rs.timezone)}" style="flex:1;min-width:180px" required>
+          <input class="input" id="rep-tz" name="timezone" type="text" autocomplete="off" spellcheck="false" value="${esc(rs.timezone)}" style="flex:1;min-width:180px" required>
           <button type="button" class="btn btn-secondary btn-sm" id="rep-browser-tz">${esc(t("reports.use_browser_tz"))}</button>
         </div>
       </div>
@@ -269,11 +269,11 @@ function renderReports(pane) {
       <div class="form-grid-2">
         <div class="field">
           <label class="field-label" for="rep-daily-hr">${esc(t("reports.daily_hour"))}</label>
-          <select class="select tabular" id="rep-daily-hr">${hourOpts(rs.daily_hour)}</select>
+          <select class="select tabular" id="rep-daily-hr" name="daily_hour">${hourOpts(rs.daily_hour)}</select>
         </div>
         <div class="field">
           <label class="field-label" for="rep-weekly-day">${esc(t("reports.weekly_day"))}</label>
-          <select class="select" id="rep-weekly-day">
+          <select class="select" id="rep-weekly-day" name="weekly_weekday">
             ${weekdays.map((name, i) => `<option value="${i + 1}" ${rs.weekly_weekday === i + 1 ? "selected" : ""}>${esc(name)}</option>`).join("")}
           </select>
         </div>
@@ -281,10 +281,10 @@ function renderReports(pane) {
 
       <div class="field" style="max-width:240px">
         <label class="field-label" for="rep-weekly-hr">${esc(t("reports.weekly_hour"))}</label>
-        <select class="select tabular" id="rep-weekly-hr">${hourOpts(rs.weekly_hour)}</select>
+        <select class="select tabular" id="rep-weekly-hr" name="weekly_hour">${hourOpts(rs.weekly_hour)}</select>
       </div>
 
-      <div class="field-error" id="rep-err"></div>
+      <div class="field-error" id="rep-err" role="alert" aria-live="polite"></div>
       <div>
         <button type="submit" class="btn btn-primary" id="rep-save-btn">${esc(t("common.save"))}</button>
       </div>
@@ -354,10 +354,10 @@ function renderDevices(pane) {
               <div class="adw-row-main">
                 <div class="adw-row-title">
                   <span class="status-dot ${esc(d.contact_state)}"></span>
-                  <span>${esc(d.name)}</span>
+                  <span translate="no">${esc(d.name)}</span>
                   <span class="pill">${icon(deviceClassIcon(d.device_class), "icon-sm")}<span>${esc(t(`device.class.${d.device_class}`))}</span></span>
                 </div>
-                <div class="adw-row-desc mono">${esc(d.fingerprint.slice(0, 16))}… · ${d.last_seen_at ? esc(formatRelative(d.last_seen_at)) : esc(t("overview.never_reported"))}</div>
+                <div class="adw-row-desc mono" translate="no">${esc(d.fingerprint.slice(0, 16))}… · ${d.last_seen_at ? esc(formatRelative(d.last_seen_at)) : esc(t("overview.never_reported"))}</div>
               </div>
               <div class="adw-row-end">
                 <span class="pill">${esc(t(`state.${d.contact_state}`))}</span>
@@ -422,19 +422,19 @@ function renderAccount(pane) {
 
       <div class="field">
         <label class="field-label" for="pw-cur">${esc(t("account.current_pw"))}</label>
-        <input class="input" id="pw-cur" type="password" autocomplete="current-password" ${isSession ? "required" : "disabled"}>
+        <input class="input" id="pw-cur" name="current_password" type="password" autocomplete="current-password" ${isSession ? "required" : "disabled"}>
       </div>
       <div class="form-grid-2">
         <div class="field">
           <label class="field-label" for="pw-new">${esc(t("account.new_pw"))}</label>
-          <input class="input" id="pw-new" type="password" autocomplete="new-password" ${isSession ? "required" : "disabled"}>
+          <input class="input" id="pw-new" name="new_password" type="password" autocomplete="new-password" ${isSession ? "required" : "disabled"}>
         </div>
         <div class="field">
           <label class="field-label" for="pw-conf">${esc(t("account.confirm_pw"))}</label>
-          <input class="input" id="pw-conf" type="password" autocomplete="new-password" ${isSession ? "required" : "disabled"}>
+          <input class="input" id="pw-conf" name="confirm_password" type="password" autocomplete="new-password" ${isSession ? "required" : "disabled"}>
         </div>
       </div>
-      <div class="field-error" id="pw-err"></div>
+      <div class="field-error" id="pw-err" role="alert" aria-live="polite"></div>
       <div>
         <button type="submit" class="btn btn-primary" id="pw-save-btn" ${isSession ? "" : "disabled"}>${esc(t("account.change_pw"))}</button>
       </div>
@@ -449,27 +449,34 @@ function renderAccount(pane) {
     e.preventDefault();
     const errEl = pane.querySelector("#pw-err");
     const btn = pane.querySelector("#pw-save-btn");
+    const newInput = pane.querySelector("#pw-new");
+    const confInput = pane.querySelector("#pw-conf");
     errEl.textContent = "";
     const cur = pane.querySelector("#pw-cur").value;
-    const nw = pane.querySelector("#pw-new").value;
-    const cf = pane.querySelector("#pw-conf").value;
+    const nw = newInput.value;
+    const cf = confInput.value;
     if ([...nw].length < 15) {
       errEl.textContent = t("auth.err_password_len");
+      newInput.focus();
       return;
     }
     if (nw !== cf) {
       errEl.textContent = t("auth.err_password_match");
+      confInput.focus();
       return;
     }
     btn.disabled = true;
+    btn.textContent = t("common.saving");
     try {
       await api.changePassword(cur, nw);
       showToast(t("account.pw_updated"), "success");
       pane.querySelector("#pw-form").reset();
     } catch (err) {
       errEl.textContent = err.message || t("common.unknown_error");
+      pane.querySelector("#pw-cur")?.focus();
     } finally {
       btn.disabled = false;
+      btn.textContent = t("account.change_pw");
     }
   });
 }

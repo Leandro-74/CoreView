@@ -15,12 +15,12 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
   container.innerHTML = `
     <div class="auth-page">
       <div class="auth-topbar">
-        <div class="brand-lockup">
+        <div class="brand-lockup" translate="no">
           <span class="brand-mark brand-mark-sm">${icon("brand")}</span>
           <span>CoreView</span>
         </div>
         <div class="page-actions">
-          <button type="button" class="btn btn-secondary btn-sm" id="auth-theme-btn" title="${esc(t("appearance.theme"))}">
+          <button type="button" class="btn btn-secondary btn-sm" id="auth-theme-btn" aria-label="${esc(t("appearance.theme"))}" title="${esc(t("appearance.theme"))}">
             ${icon(themeIcon, "icon-sm")}
             <span>${esc(themeLabel)}</span>
           </button>
@@ -44,7 +44,7 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
           <form class="auth-form" id="auth-form" novalidate>
             <div class="field">
               <label class="field-label" for="auth-username">${esc(t("auth.username"))}</label>
-              <input class="input" id="auth-username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+              <input class="input" id="auth-username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
               ${setupRequired ? `<span class="field-hint">${esc(t("auth.username_hint"))}</span>` : ""}
             </div>
 
@@ -64,7 +64,7 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
               </div>
             ` : ""}
 
-            <div class="field-error" id="auth-error" role="alert"></div>
+            <div class="field-error" id="auth-error" role="alert" aria-live="polite"></div>
 
             <button type="submit" class="btn btn-primary" id="auth-submit">
               ${esc(setupRequired ? t("auth.setup_submit") : t("auth.login_submit"))}
@@ -104,35 +104,47 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
   }
 
   const form = container.querySelector("#auth-form");
+  const userInput = container.querySelector("#auth-username");
+  const confirmInput = container.querySelector("#auth-confirm");
   const errEl = container.querySelector("#auth-error");
   const submitBtn = container.querySelector("#auth-submit");
+
+  if (userInput && window.matchMedia && window.matchMedia("(pointer: fine)").matches) {
+    userInput.focus();
+  }
 
   form?.addEventListener("submit", async (e) => {
     e.preventDefault();
     errEl.textContent = "";
-    const username = container.querySelector("#auth-username").value.trim().toLowerCase();
+    const username = userInput.value.trim().toLowerCase();
     const password = pwInput.value;
 
     if (setupRequired) {
       if (!USERNAME_RE.test(username)) {
         errEl.textContent = t("auth.err_username");
+        userInput.focus();
         return;
       }
       if ([...password].length < 15) {
         errEl.textContent = t("auth.err_password_len");
+        pwInput.focus();
         return;
       }
-      const confirm = container.querySelector("#auth-confirm").value;
+      const confirm = confirmInput.value;
       if (password !== confirm) {
         errEl.textContent = t("auth.err_password_match");
+        confirmInput.focus();
         return;
       }
     } else if (!username || !password) {
       errEl.textContent = t("auth.err_invalid");
+      (!username ? userInput : pwInput).focus();
       return;
     }
 
+    const idleLabel = setupRequired ? t("auth.setup_submit") : t("auth.login_submit");
     submitBtn.disabled = true;
+    submitBtn.textContent = setupRequired ? t("auth.creating_account") : t("auth.signing_in");
     try {
       const res = setupRequired
         ? await api.setup(username, password)
@@ -145,11 +157,13 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
         onAuthenticated(null, { reloadStatus: true });
       } else if (err instanceof ApiError && err.status === 401) {
         errEl.textContent = t("auth.err_invalid");
+        pwInput.focus();
       } else {
         errEl.textContent = err.message || t("common.unknown_error");
       }
     } finally {
       submitBtn.disabled = false;
+      submitBtn.textContent = idleLabel;
     }
   });
 }

@@ -70,13 +70,13 @@ export function render(container) {
           <div class="adw-row">
             <div class="adw-row-main">
               <div class="adw-row-title">
-                <span>${esc(r.name)}</span>
+                <span translate="no">${esc(r.name)}</span>
                 <span class="pill pill-${esc(r.severity)}">${esc(r.severity)}</span>
               </div>
-              <div class="adw-row-desc tabular">${esc(describeRule(r, devMap))}</div>
+              <div class="adw-row-desc tabular" translate="no">${esc(describeRule(r, devMap))}</div>
             </div>
             <div class="adw-row-end">
-              <button type="button" class="switch" role="switch" aria-checked="${r.enabled ? "true" : "false"}" data-toggle-rule="${esc(r.id)}" aria-label="${esc(r.name)}"></button>
+              <button type="button" class="switch" role="switch" aria-checked="${r.enabled ? "true" : "false"}" data-toggle-rule="${esc(r.id)}" aria-label="${esc(t("rules.toggle", { name: r.name }))}"></button>
               <button type="button" class="btn btn-ghost btn-icon" data-edit-rule="${esc(r.id)}" title="${esc(t("common.edit"))}" aria-label="${esc(t("common.edit"))}">${icon("edit", "icon-sm")}</button>
               <button type="button" class="btn btn-ghost btn-icon" data-del-rule="${esc(r.id)}" title="${esc(t("common.delete"))}" aria-label="${esc(t("common.delete"))}">${icon("trash", "icon-sm")}</button>
             </div>
