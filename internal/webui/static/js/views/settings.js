@@ -25,6 +25,11 @@ let mountedHadData = false;
 
 function renderAppearance(pane, ctx) {
   const prefs = window.CoreViewTheme.getPrefs();
+  // Validate before interpolating into style/value contexts: the
+  // stored preference is localStorage data, not trusted markup.
+  const customAccent = /^#[0-9a-fA-F]{6}$/.test(prefs.accentCustom || "")
+    ? prefs.accentCustom
+    : "#4b6fa5";
   const presets = window.CoreViewTheme.PRESETS;
   const resolved = document.documentElement.getAttribute("data-theme") || "light";
   const lang = getLang();
@@ -63,8 +68,8 @@ function renderAppearance(pane, ctx) {
                 </button>
               `;
             }).join("")}
-            <label class="swatch-btn ${prefs.accent === "custom" ? "is-active" : ""}" title="${esc(t("appearance.custom"))}" style="background:${esc(prefs.accentCustom)};position:relative;overflow:hidden">
-              <input type="color" id="custom-accent-input" aria-label="${esc(t("appearance.custom"))}" value="${esc(prefs.accentCustom)}" style="opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer">
+            <label class="swatch-btn ${prefs.accent === "custom" ? "is-active" : ""}" title="${esc(t("appearance.custom"))}" style="background:${customAccent};position:relative;overflow:hidden">
+              <input type="color" id="custom-accent-input" aria-label="${esc(t("appearance.custom"))}" value="${customAccent}" style="opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer">
               ${prefs.accent === "custom" ? icon("check", "icon-sm") : ""}
             </label>
           </div>
