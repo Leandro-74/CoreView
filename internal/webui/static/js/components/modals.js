@@ -57,9 +57,6 @@ function toLocalInputValue(date) {
 }
 
 export function openConfirmDialog({ title, body, confirmLabel, danger = true, onConfirm }) {
-  const hasUnknownDevice = Boolean(initial.device_id) &&
-    !(devices || []).some((d) => d.id === initial.device_id);
-
   showDialogHtml(`
     <div class="dialog-head">
       <h2 class="dialog-title">${esc(title)}</h2>
@@ -108,9 +105,6 @@ export function openIncidentWindowDialog({ mode, incident, onDone }) {
 
   let activeMins = presets[1].mins;
   const defaultUntil = new Date(Date.now() + activeMins * 60000);
-
-  const hasUnknownDevice = Boolean(initial.device_id) &&
-    !(devices || []).some((d) => d.id === initial.device_id);
 
   showDialogHtml(`
     <div class="dialog-head">
@@ -406,10 +400,7 @@ export async function openEnrollDialog({ onDone } = {}) {
   };
 
   const renderLoading = () => {
-    const hasUnknownDevice = Boolean(initial.device_id) &&
-    !(devices || []).some((d) => d.id === initial.device_id);
-
-  showDialogHtml(`
+    showDialogHtml(`
       <div class="dialog-head">
         <h2 class="dialog-title">${esc(t("enroll.title"))}</h2>
         <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
@@ -449,10 +440,7 @@ export async function openEnrollDialog({ onDone } = {}) {
       const winCmd = `$env:COREVIEW_ENROLL_CODE='${data.code}'; .\\coreview-agent.exe enroll -server ${origin}`;
       let activeOs = "linux";
 
-      const hasUnknownDevice = Boolean(initial.device_id) &&
-    !(devices || []).some((d) => d.id === initial.device_id);
-
-  showDialogHtml(`
+      showDialogHtml(`
         <div class="dialog-head">
           <h2 class="dialog-title">${esc(t("enroll.title"))}</h2>
           <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
@@ -541,10 +529,7 @@ export async function openEnrollDialog({ onDone } = {}) {
     } catch (err) {
       dlgEl?.removeEventListener("close", onClose);
       if (cancelled) return;
-      const hasUnknownDevice = Boolean(initial.device_id) &&
-    !(devices || []).some((d) => d.id === initial.device_id);
-
-  showDialogHtml(`
+      showDialogHtml(`
         <div class="dialog-head">
           <h2 class="dialog-title">${esc(t("enroll.title"))}</h2>
           <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
