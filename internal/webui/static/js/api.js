@@ -80,6 +80,7 @@ export const api = {
 
   createEnrollment: () => request("POST", "/api/v1/admin/enrollments"),
   revokeDevice: (id) => request("POST", `/api/v1/admin/devices/${encodeURIComponent(id)}/revoke`),
+  setDeviceClass: (id, device_class) => request("PUT", `/api/v1/admin/devices/${encodeURIComponent(id)}/class`, { device_class }),
   getSettings: () => request("GET", "/api/v1/admin/settings"),
   putSettings: (report_interval_seconds) => request("PUT", "/api/v1/admin/settings", { report_interval_seconds }),
   getReportSettings: () => request("GET", "/api/v1/admin/report-settings"),

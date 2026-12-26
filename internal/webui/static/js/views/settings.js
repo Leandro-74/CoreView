@@ -367,6 +367,7 @@ function renderDevices(pane) {
       <div class="adw-group">
         ${devices.map((d) => {
           const retired = d.contact_state === "retired" || Boolean(d.revoked_at);
+          const classes = ["notebook_desktop", "server", "android_economical", "android_fgs"];
           return `
             <div class="adw-row">
               <div class="adw-row-main">
@@ -378,6 +379,9 @@ function renderDevices(pane) {
                 <div class="adw-row-desc mono" translate="no">${esc(d.fingerprint.slice(0, 16))}… · ${d.last_seen_at ? esc(formatRelative(d.last_seen_at)) : esc(t("overview.never_reported"))}</div>
               </div>
               <div class="adw-row-end">
+                <select class="select" data-class-id="${esc(d.id)}" aria-label="${esc(t("devices.class_label"))}" ${retired ? "disabled" : ""} style="width:auto;min-width:150px">
+                  ${classes.map((cls) => `<option value="${cls}" ${d.device_class === cls ? "selected" : ""}>${esc(safeT(`device.class.${cls}`, cls))}</option>`).join("")}
+                </select>
                 <span class="pill">${esc(safeT(`state.${d.contact_state}`, d.contact_state))}</span>
                 <button type="button" class="btn btn-danger btn-sm" data-revoke-id="${esc(d.id)}" ${retired ? "disabled" : ""}>
                   ${esc(t("devices.revoke"))}
@@ -392,6 +396,29 @@ function renderDevices(pane) {
 
   pane.querySelector("#settings-add-dev")?.addEventListener("click", () => {
     openEnrollDialog({ onDone: () => refreshData(true) });
+  });
+
+  pane.querySelectorAll("[data-class-id]").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      const dev = devices.find((x) => x.id === sel.dataset.classId);
+      if (!dev) return;
+      const prev = dev.device_class;
+      const next = sel.value;
+      sel.disabled = true;
+      sel.dataset.busy = "true";
+      try {
+        await api.setDeviceClass(dev.id, next);
+        showToast(t("devices.class_saved"), "success");
+        await refreshData(true);
+        renderDevices(pane);
+      } catch (err) {
+        sel.value = prev;
+        showToast(err.message || t("common.unknown_error"), "error");
+      } finally {
+        delete sel.dataset.busy;
+        sel.disabled = false;
+      }
+    });
   });
 
   pane.querySelectorAll("[data-revoke-id]").forEach((btn) => {

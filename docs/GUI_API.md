@@ -122,6 +122,11 @@ evidence are three separate axes:
   another device if the dashboard origin itself is.
 - `POST /api/v1/admin/devices/{id}/revoke` — immediately revokes a
   device (`retired` state). Returns `200 {"revoked": true}`.
+- `PUT /api/v1/admin/devices/{id}/class` — assigns the contracted
+  `device_class` (`notebook_desktop`, `server`, `android_economical`,
+  `android_fgs`) for timer thresholds (`400` invalid class, `404`
+  unknown device, `403` for `viewer` sessions). Returns
+  `200 {"id": "...", "device_class": "..."}`.
 - `GET /api/v1/viewer/config` — read-only polling configuration
   for client apps (`{"report_interval_seconds": <1..3600>}`),
   accessible to `viewer` and `admin` sessions.

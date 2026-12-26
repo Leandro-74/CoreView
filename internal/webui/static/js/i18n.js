@@ -288,7 +288,9 @@ const DICT = {
     "reports.saved": "Report schedule saved",
 
     "devices.manage_title": "Enrolled devices",
-    "devices.manage_desc": "Enroll new devices or permanently revoke compromised keys.",
+    "devices.manage_desc": "Enroll new devices, assign device profiles, or permanently revoke compromised keys.",
+    "devices.class_label": "Device profile",
+    "devices.class_saved": "Device profile updated",
     "devices.revoke": "Revoke",
     "devices.revoke_title": "Revoke device",
     "devices.revoke_desc": "Revoking “{name}” permanently marks it as retired and blocks all future reports from its key.",
@@ -618,7 +620,9 @@ const DICT = {
     "reports.saved": "Agendamento salvo",
 
     "devices.manage_title": "Dispositivos registrados",
-    "devices.manage_desc": "Adicione novos dispositivos ou revogue chaves comprometidas.",
+    "devices.manage_desc": "Adicione novos dispositivos, atribua perfis ou revogue chaves comprometidas.",
+    "devices.class_label": "Perfil do dispositivo",
+    "devices.class_saved": "Perfil do dispositivo atualizado",
     "devices.revoke": "Revogar",
     "devices.revoke_title": "Revogar dispositivo",
     "devices.revoke_desc": "Revogar “{name}” marca o dispositivo como retirado permanentemente e bloqueia novos envios.",

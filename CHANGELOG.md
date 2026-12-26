@@ -70,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opt-in Foreground Service mode, Keystore-encrypted Ed25519 device
   identity, bounded offline spool, CameraX/ZXing QR enrollment, and a
   read-only `viewer` monitoring dashboard (#15).
+- Device profile assignment (`PUT /api/v1/admin/devices/{id}/class` and
+  profile selector in WebUI Settings → Devices) supporting
+  `notebook_desktop`, `server`, `android_economical`, and `android_fgs`
+  timer profiles (#31).
 
 ### Fixed
 
