@@ -1,4 +1,4 @@
-import { getLang, t } from "./i18n.js";
+import { getLang, safeT, t } from "./i18n.js";
 
 export function esc(value) {
   return String(value ?? "")
@@ -152,9 +152,13 @@ export function bannerClass(contactState) {
 
 export function formatCause(cause, confidence) {
   if (!cause || cause === "unknown") return t("cause.unknown");
-  const label = t(`cause.${cause}`);
+  const label = safeT(`cause.${cause}`, cause);
   if (!confidence || confidence === "none") return label;
-  return `${label} (${t(`confidence.${confidence}`)})`;
+  return `${label} (${safeT(`confidence.${confidence}`, confidence)})`;
+}
+
+export function formatSeverity(severity) {
+  return safeT(`severity.${severity}`, severity || "");
 }
 
 // Honest contact-state summary per docs/CONTRACT.md.

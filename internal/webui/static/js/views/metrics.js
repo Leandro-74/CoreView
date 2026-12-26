@@ -1,6 +1,6 @@
 import { deriveNetworkRates, renderTimeSeriesChart } from "../charts.js";
 import { esc, formatNumber, formatPercent, formatRate } from "../format.js";
-import { t } from "../i18n.js";
+import { safeT, t } from "../i18n.js";
 import { icon } from "../icons.js";
 import { refreshData, setSelectedDevice, store, syncUrlState } from "../state.js";
 
@@ -30,7 +30,7 @@ function renderDeviceChooser(container, title, desc) {
                 <span class="status-dot ${esc(d.contact_state)}"></span>
                 <span translate="no">${esc(d.name)}</span>
               </div>
-              <div class="adw-row-desc">${esc(t(`state.${d.contact_state}`))}</div>
+              <div class="adw-row-desc">${esc(safeT(`state.${d.contact_state}`, d.contact_state))}</div>
             </div>
           </button>
         `).join("")}

@@ -2,7 +2,7 @@ import { api, ApiError } from "../api.js";
 import { openConfirmDialog, openEnrollDialog } from "../components/modals.js";
 import { showToast } from "../components/toast.js";
 import { esc, formatRelative } from "../format.js";
-import { getLang, setLang, t } from "../i18n.js";
+import { getLang, safeT, setLang, t } from "../i18n.js";
 import { deviceClassIcon, icon } from "../icons.js";
 import { getIntervalSeconds, refreshData, routeHref, setServerInterval, store } from "../state.js";
 
@@ -360,12 +360,12 @@ function renderDevices(pane) {
                 <div class="adw-row-title">
                   <span class="status-dot ${esc(d.contact_state)}"></span>
                   <span translate="no">${esc(d.name)}</span>
-                  <span class="pill">${icon(deviceClassIcon(d.device_class), "icon-sm")}<span>${esc(t(`device.class.${d.device_class}`))}</span></span>
+                  <span class="pill">${icon(deviceClassIcon(d.device_class), "icon-sm")}<span>${esc(safeT(`device.class.${d.device_class}`, d.device_class))}</span></span>
                 </div>
                 <div class="adw-row-desc mono" translate="no">${esc(d.fingerprint.slice(0, 16))}… · ${d.last_seen_at ? esc(formatRelative(d.last_seen_at)) : esc(t("overview.never_reported"))}</div>
               </div>
               <div class="adw-row-end">
-                <span class="pill">${esc(t(`state.${d.contact_state}`))}</span>
+                <span class="pill">${esc(safeT(`state.${d.contact_state}`, d.contact_state))}</span>
                 <button type="button" class="btn btn-danger btn-sm" data-revoke-id="${esc(d.id)}" ${retired ? "disabled" : ""}>
                   ${esc(t("devices.revoke"))}
                 </button>

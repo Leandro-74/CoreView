@@ -1,5 +1,5 @@
 import { esc, formatRelative } from "../format.js";
-import { t } from "../i18n.js";
+import { safeT, t } from "../i18n.js";
 import { icon } from "../icons.js";
 import {
   getIntervalSeconds,
@@ -41,7 +41,7 @@ function activeSelectionMeta() {
     return {
       dot: selected.contact_state,
       name: selected.name,
-      sub: t(`state.${selected.contact_state}`)
+      sub: safeT(`state.${selected.contact_state}`, selected.contact_state)
     };
   }
   const activeCount = devices.filter((d) => d.contact_state === "online").length;
@@ -101,7 +101,7 @@ function openPopover(anchorBtn, onAddDevice, onNavigate) {
           <span class="status-dot ${esc(d.contact_state)}"></span>
           <span class="device-picker-text">
             <span class="device-option-name" translate="no">${esc(d.name)}</span>
-            <span class="device-option-sub">${esc(t(`state.${d.contact_state}`))}</span>
+            <span class="device-option-sub">${esc(safeT(`state.${d.contact_state}`, d.contact_state))}</span>
           </span>
         </span>
         ${store.selectedDeviceId === d.id ? icon("check", "icon-sm") : ""}

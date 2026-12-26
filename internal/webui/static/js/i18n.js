@@ -643,3 +643,13 @@ export function t(key, params) {
   }
   return str;
 }
+
+export function hasKey(key) {
+  return key in (DICT[currentLang] || {}) || key in DICT.en;
+}
+
+// t() with an explicit fallback for server-driven enum values that
+// may not have a translation yet (never leak the raw i18n key).
+export function safeT(key, fallback, params) {
+  return hasKey(key) ? t(key, params) : fallback;
+}

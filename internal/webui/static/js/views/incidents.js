@@ -2,7 +2,7 @@ import { api } from "../api.js";
 import { openIncidentWindowDialog } from "../components/modals.js";
 import { showToast } from "../components/toast.js";
 import { esc, formatBytes, formatDateTime, formatNumber, formatPercent, formatRelative } from "../format.js";
-import { t } from "../i18n.js";
+import { safeT, t } from "../i18n.js";
 import { icon } from "../icons.js";
 import { refreshData, setSelectedDevice, store, syncUrlState } from "../state.js";
 
@@ -64,7 +64,7 @@ export function render(container, { onNavigate }) {
                 <div class="adw-row-title">
                   <span class="pill pill-${esc(inc.severity)}">${esc(inc.severity)}</span>
                   <span>${esc(inc.rule_name)}</span>
-                  <span class="pill ${inc.state === "firing" ? "pill-unresponsive" : inc.state === "pending" ? "pill-late" : "pill-online"}">${esc(t(`incidents.state_${inc.state}`))}</span>
+                  <span class="pill ${inc.state === "firing" ? "pill-unresponsive" : inc.state === "pending" ? "pill-late" : "pill-online"}">${esc(safeT(`incidents.state_${inc.state}`, inc.state))}</span>
                   ${dev ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px;min-height:22px" data-inc-dev="${esc(dev.id)}">${esc(dev.name)}</button>` : ""}
                 </div>
                 <div class="adw-row-desc" style="margin-top:5px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
