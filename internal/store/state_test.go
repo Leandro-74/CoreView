@@ -267,6 +267,47 @@ func hasEvent(events []Event, typ string) bool {
 	return false
 }
 
+func TestTimelineDescReturnsNewestPage(t *testing.T) {
+	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	from, to := base.Add(-time.Hour), base.Add(3*time.Hour)
+	s := openTemp(t)
+	dev := enrollTestDevice(t, s, "code-t-tldesc", "srv")
+	insertFullReport(t, s, dev.ID, "boot-a", "start-1", 1, base, 100, base)
+	insertFullReport(t, s, dev.ID, "boot-b", "start-2", 1, base.Add(30*time.Second), 5, base.Add(30*time.Second))
+
+	ascPage, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, true, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ascPage) != 1 || ascPage[0].Type != "device_seen" {
+		t.Fatalf("asc limit=1 = %v, want [device_seen]", eventTypes(ascPage))
+	}
+
+	descPage, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, false, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(descPage) != 1 || descPage[0].Type != "reboot_detected" {
+		t.Fatalf("desc limit=1 = %v, want [reboot_detected]", eventTypes(descPage))
+	}
+
+	descAll, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, false, 500, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(descAll) != 2 || descAll[0].Type != "reboot_detected" || descAll[1].Type != "device_seen" {
+		t.Fatalf("desc all = %v, want [reboot_detected device_seen]", eventTypes(descAll))
+	}
+
+	descOff, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, false, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(descOff) != 1 || descOff[0].Type != "device_seen" {
+		t.Fatalf("desc limit=1 offset=1 = %v, want [device_seen]", eventTypes(descOff))
+	}
+}
+
 func TestTimelineRebootAgentRestartSuspendBackfill(t *testing.T) {
 	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 	from, to := base.Add(-time.Hour), base.Add(3*time.Hour)
@@ -276,7 +317,7 @@ func TestTimelineRebootAgentRestartSuspendBackfill(t *testing.T) {
 		dev := enrollTestDevice(t, s, "code-t-reboot", "srv")
 		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 1, base, 100, base)
 		insertFullReport(t, s, dev.ID, "boot-b", "start-2", 1, base.Add(30*time.Second), 5, base.Add(30*time.Second))
-		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, 500, 0)
+		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, true, 500, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -292,7 +333,7 @@ func TestTimelineRebootAgentRestartSuspendBackfill(t *testing.T) {
 		dev := enrollTestDevice(t, s, "code-t-restart", "srv")
 		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 9, base, 900, base)
 		insertFullReport(t, s, dev.ID, "boot-a", "start-2", 1, base.Add(30*time.Second), 930, base.Add(30*time.Second))
-		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, 500, 0)
+		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, true, 500, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -308,7 +349,7 @@ func TestTimelineRebootAgentRestartSuspendBackfill(t *testing.T) {
 		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 1, base, 1000, base)
 		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 2, base.Add(2*time.Hour), 1300, base.Add(2*time.Hour))
 		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 3, base.Add(2*time.Hour+30*time.Second), 1330, base.Add(2*time.Hour+30*time.Second))
-		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, 500, 0)
+		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, true, 500, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -330,7 +371,7 @@ func TestTimelineRebootAgentRestartSuspendBackfill(t *testing.T) {
 		// Spooled during a 1 h network loss, delivered at base+1h.
 		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 2, base.Add(30*time.Minute), 2800, base.Add(time.Hour))
 		insertFullReport(t, s, dev.ID, "boot-a", "start-1", 3, base.Add(31*time.Minute), 2860, base.Add(time.Hour+time.Minute))
-		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, 500, 0)
+		events, err := s.Timeline(dev.ID, from, to, time.Time{}, 30, true, 500, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -383,7 +424,7 @@ func TestFleetOutageDetectionAndIdempotence(t *testing.T) {
 	if err != nil || created != 0 {
 		t.Fatalf("redetect created=%d err=%v, want idempotent 0", created, err)
 	}
-	events, err := s.Timeline(firstID, base.Add(-time.Hour), base.Add(time.Hour), time.Time{}, 30, 500, 0)
+	events, err := s.Timeline(firstID, base.Add(-time.Hour), base.Add(time.Hour), time.Time{}, 30, true, 500, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -152,7 +152,7 @@ var timelineTypeOrder = map[string]int{
 // Derived transitions crossing into the window from a pre-window
 // report are emitted; history was never rewritten, only segment
 // causes are retrospective (CONTRACT.md principle 3).
-func (s *Store) Timeline(deviceID string, from, to time.Time, serverBoot time.Time, expectedSeconds, limit, offset int) ([]Event, error) {
+func (s *Store) Timeline(deviceID string, from, to time.Time, serverBoot time.Time, expectedSeconds int, asc bool, limit, offset int) ([]Event, error) {
 	dev, err := s.GetDevice(deviceID)
 	if err != nil {
 		return nil, err
@@ -301,6 +301,20 @@ func (s *Store) Timeline(deviceID string, from, to time.Time, serverBoot time.Ti
 	limit, offset = clampPaging(limit, offset)
 	if offset > len(all) {
 		return nil, nil
+	}
+	if !asc {
+		// Newest page first: take the last (limit) events skipping
+		// (offset) from the end, then reverse to descending order.
+		end := len(all) - offset
+		start := end - limit
+		if start < 0 {
+			start = 0
+		}
+		page := all[start:end]
+		for i, j := 0, len(page)-1; i < j; i, j = i+1, j-1 {
+			page[i], page[j] = page[j], page[i]
+		}
+		return page, nil
 	}
 	all = all[offset:]
 	if limit < len(all) {

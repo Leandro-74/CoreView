@@ -298,6 +298,15 @@ func (s *Server) handleReadTimeline(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	asc := true
+	switch r.URL.Query().Get("order") {
+	case "", "asc":
+	case "desc":
+		asc = false
+	default:
+		writeError(w, http.StatusBadRequest, "invalid query")
+		return
+	}
 	limit, offset, ok := parseLimitOffset(w, r, 500, 5000)
 	if !ok {
 		return
@@ -308,7 +317,7 @@ func (s *Server) handleReadTimeline(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	events, err := s.cfg.Store.Timeline(id, from, to, s.cfg.BootTime, expected, limit, offset)
+	events, err := s.cfg.Store.Timeline(id, from, to, s.cfg.BootTime, expected, asc, limit, offset)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "device not found")

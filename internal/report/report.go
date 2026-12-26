@@ -246,7 +246,7 @@ type segment struct {
 // approximation documented in the weekly heading at render time
 // callers keep the raw durations).
 func (b *Builder) availabilityBuckets(deviceID string, from, to time.Time, expected int) (map[string]time.Duration, error) {
-	events, err := b.Store.Timeline(deviceID, from, to, b.BootTime, expected, 5000, 0)
+	events, err := b.Store.Timeline(deviceID, from, to, b.BootTime, expected, true, 5000, 0)
 	if err != nil {
 		return nil, err
 	}
