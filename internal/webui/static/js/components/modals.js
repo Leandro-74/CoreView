@@ -393,8 +393,16 @@ export async function openEnrollDialog({ onDone } = {}) {
   const generate = async () => {
     clearTimer();
     renderLoading();
+    // If the operator closes the dialog while the request is in
+    // flight, do not pop it back open when the code arrives.
+    let cancelled = false;
+    const dlgEl = dialogEl();
+    const onClose = () => { cancelled = true; };
+    dlgEl?.addEventListener("close", onClose, { once: true });
     try {
       const data = await api.createEnrollment();
+      dlgEl?.removeEventListener("close", onClose);
+      if (cancelled) return;
       const origin = window.location.origin;
       const qrPayload = JSON.stringify({ server: origin, code: data.code });
       let qrSvg = "";
@@ -462,6 +470,8 @@ export async function openEnrollDialog({ onDone } = {}) {
             cdEl.textContent = t("enroll.expired");
             cdEl.className = "pill pill-unresponsive";
             clearTimer();
+            dlg.querySelector("#copy-enroll-code")?.setAttribute("disabled", "");
+            dlg.querySelector("#copy-enroll-cmd")?.setAttribute("disabled", "");
           } else {
             cdEl.textContent = t("enroll.expires", { time: formatDurationSeconds(rem) });
           }
@@ -496,6 +506,8 @@ export async function openEnrollDialog({ onDone } = {}) {
         onDone?.();
       });
     } catch (err) {
+      dlgEl?.removeEventListener("close", onClose);
+      if (cancelled) return;
       showDialogHtml(`
         <div class="dialog-head">
           <h2 class="dialog-title">${esc(t("enroll.title"))}</h2>
