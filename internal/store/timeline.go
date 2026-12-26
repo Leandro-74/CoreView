@@ -61,10 +61,10 @@ func (s *Store) ReportHistory(deviceID string, from, to time.Time, asc bool, lim
 	}
 	q := fmt.Sprintf(`
 		SELECT %s FROM reports
-		WHERE device_id = ? AND %s >= ? AND %s < ?
+		WHERE device_id = ? AND ingested_at >= ? AND ingested_at < ?
 		ORDER BY ingested_at %s, seq %s LIMIT ? OFFSET ?`,
-		reportColumns, ingestedUnix, ingestedUnix, order, order)
-	rows, err := s.db.Query(q, deviceID, from.Unix(), to.Unix(), limit, offset)
+		reportColumns, order, order)
+	rows, err := s.db.Query(q, deviceID, fmtTime(from), fmtTime(to), limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -166,8 +166,8 @@ func (s *Store) Timeline(deviceID string, from, to time.Time, serverBoot time.Ti
 	var prev *ReportRow
 	prows, err := s.db.Query(`
 		SELECT `+reportColumns+` FROM reports
-		WHERE device_id = ? AND `+ingestedUnix+` < ?
-		ORDER BY ingested_at DESC, seq DESC LIMIT 1`, deviceID, from.Unix())
+		WHERE device_id = ? AND ingested_at < ?
+		ORDER BY ingested_at DESC, seq DESC LIMIT 1`, deviceID, fmtTime(from))
 	if err != nil {
 		return nil, err
 	}
@@ -182,8 +182,8 @@ func (s *Store) Timeline(deviceID string, from, to time.Time, serverBoot time.Ti
 	}
 	winRows, err := s.db.Query(`
 		SELECT `+reportColumns+` FROM reports
-		WHERE device_id = ? AND `+ingestedUnix+` >= ? AND `+ingestedUnix+` < ?
-		ORDER BY ingested_at ASC, seq ASC`, deviceID, from.Unix(), to.Unix())
+		WHERE device_id = ? AND ingested_at >= ? AND ingested_at < ?
+		ORDER BY ingested_at ASC, seq ASC`, deviceID, fmtTime(from), fmtTime(to))
 	if err != nil {
 		return nil, err
 	}
@@ -269,14 +269,14 @@ func (s *Store) Timeline(deviceID string, from, to time.Time, serverBoot time.Ti
 		if inWindow(w.StartsAt, from, to) {
 			ev := derivedEvent(deviceID, "maintenance_started", w.StartsAt)
 			ev.Data["window_id"] = w.ID
-			ev.Data["ends_at"] = w.EndsAt.UTC().Format(time.RFC3339Nano)
+			ev.Data["ends_at"] = fmtTime(w.EndsAt)
 			ev.Data["reason"] = w.Reason
 			derived = append(derived, ev)
 		}
 		if inWindow(w.EndsAt, from, to) {
 			ev := derivedEvent(deviceID, "maintenance_ended", w.EndsAt)
 			ev.Data["window_id"] = w.ID
-			ev.Data["starts_at"] = w.StartsAt.UTC().Format(time.RFC3339Nano)
+			ev.Data["starts_at"] = fmtTime(w.StartsAt)
 			derived = append(derived, ev)
 		}
 	}

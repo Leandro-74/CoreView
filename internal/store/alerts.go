@@ -149,7 +149,7 @@ func (s *Store) CreateRule(r Rule) (Rule, error) {
 		r.ID, r.Name, deviceAny, r.Type, r.Metric, r.Operator, r.Threshold,
 		r.Severity, r.ForSeconds, r.Hysteresis, r.KeepFiringForSeconds,
 		r.RepeatIntervalSeconds, boolInt(r.Enabled),
-		r.CreatedAt.UTC().Format(time.RFC3339Nano), r.UpdatedAt.UTC().Format(time.RFC3339Nano))
+		fmtTime(r.CreatedAt), fmtTime(r.UpdatedAt))
 	if err != nil {
 		return Rule{}, err
 	}
@@ -204,7 +204,7 @@ func (s *Store) UpdateRule(r Rule) (Rule, error) {
 		r.Name, deviceAny, r.Type, r.Metric, r.Operator, r.Threshold, r.Severity,
 		r.ForSeconds, r.Hysteresis, r.KeepFiringForSeconds,
 		r.RepeatIntervalSeconds, boolInt(r.Enabled),
-		r.UpdatedAt.UTC().Format(time.RFC3339Nano), r.ID)
+		fmtTime(r.UpdatedAt), r.ID)
 	if err != nil {
 		return Rule{}, err
 	}
@@ -315,10 +315,8 @@ func fmtTimePtr(t *time.Time) any {
 	if t == nil {
 		return nil
 	}
-	return t.UTC().Format(time.RFC3339Nano)
+	return fmtTime(*t)
 }
-
-func fmtTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
 // CreateIncident inserts a new active incident. The partial unique
 // index on active_fingerprint enforces one active row per
@@ -602,9 +600,8 @@ func (s *Store) ListPendingNotifications(now time.Time, limit int) ([]Notificati
 	rows, err := s.db.Query(`
 		SELECT `+outboxColumns+` FROM notification_outbox
 		WHERE status = 'pending'
-		  AND (next_attempt_at IS NULL
-		       OR CAST(strftime('%s', substr(next_attempt_at, 1, 19)) AS INTEGER) <= ?)
-		ORDER BY created_at, id LIMIT ?`, now.Unix(), limit)
+		  AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+		ORDER BY created_at, id LIMIT ?`, fmtTime(now), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -639,9 +636,8 @@ func (s *Store) MarkNotificationSent(id string, at time.Time) error {
 func (s *Store) IncidentsBetween(from, to time.Time) ([]Incident, error) {
 	rows, err := s.db.Query(`
 		SELECT `+incidentColumns+` FROM incidents
-		WHERE CAST(strftime('%s', substr(first_seen_at, 1, 19)) AS INTEGER) >= ?
-		  AND CAST(strftime('%s', substr(first_seen_at, 1, 19)) AS INTEGER) < ?
-		ORDER BY first_seen_at, id`, from.Unix(), to.Unix())
+		WHERE first_seen_at >= ? AND first_seen_at < ?
+		ORDER BY first_seen_at, id`, fmtTime(from), fmtTime(to))
 	if err != nil {
 		return nil, err
 	}

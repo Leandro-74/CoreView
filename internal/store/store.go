@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,7 +26,13 @@ var (
 	ErrDuplicateKey  = errors.New("duplicate device key")
 )
 
-const settingInterval = "report_interval_seconds"
+const (
+	fixedRFC3339Nano            = "2006-01-02T15:04:05.000000000Z"
+	settingInterval             = "report_interval_seconds"
+	settingTimestampsNormalized = "timestamps_normalized_v1"
+)
+
+func fmtTime(t time.Time) string { return t.UTC().Format(fixedRFC3339Nano) }
 
 type Store struct {
 	db *sql.DB
@@ -307,7 +314,7 @@ func (s *Store) migrate() error {
 	}
 	// Seed the heartbeat-loss rule once (#10): per-profile grace
 	// comes from CONTRACT.md alert_after gates in DerivedState.
-	seedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	seedAt := fmtTime(time.Now())
 	_, err = s.db.Exec(`
 		INSERT OR IGNORE INTO alert_rules(
 			id, name, device_id, type, metric, operator, threshold, severity,
@@ -316,7 +323,117 @@ func (s *Store) migrate() error {
 		VALUES('heartbeat-loss-default', 'device-unresponsive', NULL,
 			'heartbeat_loss', '', '', 0, 'critical', 0, 0, 0, 14400, 1, ?, ?)`,
 		seedAt, seedAt)
-	return err
+	if err != nil {
+		return err
+	}
+	return s.normalizeTimestamps()
+}
+
+func (s *Store) normalizeTimestamps() error {
+	var done string
+	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, settingTimestampsNormalized).Scan(&done)
+	if err == nil && done == "1" {
+		return nil
+	}
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	specs := []struct {
+		table string
+		cols  []string
+	}{
+		{"devices", []string{"created_at", "revoked_at", "last_seen_at"}},
+		{"enrollments", []string{"expires_at", "created_at", "used_at"}},
+		{"reports", []string{"collected_at", "ingested_at"}},
+		{"device_events", []string{"at", "created_at"}},
+		{"maintenance_windows", []string{"starts_at", "ends_at", "created_at"}},
+		{"alert_rules", []string{"created_at", "updated_at"}},
+		{"incidents", []string{
+			"first_seen_at", "pending_since", "firing_since", "clear_since",
+			"resolved_at", "last_seen_at", "acked_at", "snooze_until",
+			"silence_until", "last_notified_at", "created_at", "updated_at",
+		}},
+		{"notification_outbox", []string{"next_attempt_at", "created_at", "sent_at"}},
+		{"outbox_deliveries", []string{"sent_at", "updated_at"}},
+		{"channel_health", []string{"last_success_at", "updated_at"}},
+		{"users", []string{"created_at", "updated_at"}},
+		{"sessions", []string{"created_at", "expires_at", "last_seen_at"}},
+	}
+	for _, sp := range specs {
+		preds := make([]string, len(sp.cols))
+		for i, c := range sp.cols {
+			preds[i] = fmt.Sprintf(`(%s IS NOT NULL AND (length(%s) != 30 OR substr(%s, 30, 1) != 'Z'))`, c, c, c)
+		}
+		q := fmt.Sprintf(`SELECT rowid, %s FROM %s WHERE %s`,
+			strings.Join(sp.cols, ", "), sp.table, strings.Join(preds, " OR "))
+		rows, err := tx.Query(q)
+		if err != nil {
+			return err
+		}
+		type rowUpdate struct {
+			rowid int64
+			sets  []string
+			args  []any
+		}
+		var updates []rowUpdate
+		for rows.Next() {
+			var rowid int64
+			vals := make([]sql.NullString, len(sp.cols))
+			dest := make([]any, 1+len(sp.cols))
+			dest[0] = &rowid
+			for i := range sp.cols {
+				dest[i+1] = &vals[i]
+			}
+			if err := rows.Scan(dest...); err != nil {
+				rows.Close()
+				return err
+			}
+			var u rowUpdate
+			u.rowid = rowid
+			for i, c := range sp.cols {
+				if !vals[i].Valid {
+					continue
+				}
+				t, parseErr := time.Parse(time.RFC3339Nano, vals[i].String)
+				if parseErr != nil {
+					continue
+				}
+				fixed := fmtTime(t)
+				if fixed != vals[i].String {
+					u.sets = append(u.sets, c+" = ?")
+					u.args = append(u.args, fixed)
+				}
+			}
+			if len(u.sets) > 0 {
+				updates = append(updates, u)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		for _, u := range updates {
+			u.args = append(u.args, u.rowid)
+			uq := fmt.Sprintf(`UPDATE %s SET %s WHERE rowid = ?`, sp.table, strings.Join(u.sets, ", "))
+			if _, err := tx.Exec(uq, u.args...); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO settings(key, value) VALUES(?, '1')
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		settingTimestampsNormalized); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // addColumnIfMissing adds a column on pre-existing databases whose
@@ -354,7 +471,7 @@ func (s *Store) CreateEnrollment(codeHash string, ttl time.Duration) (id string,
 	expiresAt = now.Add(ttl)
 	_, err = s.db.Exec(
 		`INSERT INTO enrollments(id, code_hash, expires_at, created_at) VALUES(?, ?, ?, ?)`,
-		id, codeHash, expiresAt.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+		id, codeHash, fmtTime(expiresAt), fmtTime(now))
 	return id, expiresAt, err
 }
 
@@ -392,12 +509,12 @@ func (s *Store) RedeemEnrollment(codeHash, name, publicKeyB64, fingerprint strin
 	if _, err := tx.Exec(
 		`INSERT INTO devices(id, name, public_key_b64, fingerprint, created_at)
 		 VALUES(?, ?, ?, ?, ?)`,
-		deviceID, name, publicKeyB64, fingerprint, now.Format(time.RFC3339Nano)); err != nil {
+		deviceID, name, publicKeyB64, fingerprint, fmtTime(now)); err != nil {
 		return Device{}, ErrDuplicateKey
 	}
 	if _, err := tx.Exec(
 		`UPDATE enrollments SET used_at = ?, device_id = ? WHERE id = ?`,
-		now.Format(time.RFC3339Nano), deviceID, enrollmentID); err != nil {
+		fmtTime(now), deviceID, enrollmentID); err != nil {
 		return Device{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -466,7 +583,7 @@ func (s *Store) ListDevices() ([]Device, error) {
 func (s *Store) RevokeDevice(id string) error {
 	res, err := s.db.Exec(
 		`UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`,
-		time.Now().UTC().Format(time.RFC3339Nano), id)
+		fmtTime(time.Now()), id)
 	if err != nil {
 		return err
 	}
@@ -492,7 +609,7 @@ func (s *Store) InsertReport(deviceID string, r protocol.Report, ingestedAt time
 			battery_percent, load_avg_1)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		deviceID, r.BootID, r.AgentStartID, int64(r.Seq),
-		sqlNullTime(r.CollectedAt), ingestedAt.UTC().Format(time.RFC3339Nano),
+		sqlNullTime(r.CollectedAt), fmtTime(ingestedAt),
 		int64(r.UptimeSecs),
 		sqlNullFloat(r.CPUPercent), sqlNullFloat(r.MemoryPercent), sqlNullFloat(r.DiskPercent),
 		sqlNullUint(r.DiskTotalBytes), sqlNullUint(r.DiskUsedBytes),
@@ -510,7 +627,7 @@ func (s *Store) LatestReport(deviceID string) (LatestReport, error) {
 		SELECT ingested_at, boot_id, agent_start_id, seq, collected_at, uptime_seconds,
 		       cpu_percent, memory_percent, disk_percent, disk_total_bytes, disk_used_bytes,
 		       network_rx_bytes, network_tx_bytes, battery_percent, load_avg_1
-		FROM reports WHERE device_id = ? ORDER BY ingested_at DESC LIMIT 1`, deviceID)
+		FROM reports WHERE device_id = ? ORDER BY ingested_at DESC, seq DESC LIMIT 1`, deviceID)
 	var (
 		lr             LatestReport
 		ingestedAt     string
@@ -577,7 +694,7 @@ func sqlNullTime(t time.Time) any {
 	if t.IsZero() {
 		return nil
 	}
-	return t.UTC().Format(time.RFC3339Nano)
+	return fmtTime(t)
 }
 
 func sqlNullFloat(p *float64) any {

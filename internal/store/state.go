@@ -93,8 +93,8 @@ func (s *Store) RecordEvent(ev Event) (bool, error) {
 		INSERT OR IGNORE INTO device_events(
 			id, device_id, type, at, cause, confidence, data, created_at)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
-		ev.ID, deviceAny, ev.Type, ev.At.UTC().Format(time.RFC3339Nano),
-		cause, confidence, string(raw), time.Now().UTC().Format(time.RFC3339Nano))
+		ev.ID, deviceAny, ev.Type, fmtTime(ev.At),
+		cause, confidence, string(raw), fmtTime(time.Now()))
 	if err != nil {
 		return false, err
 	}
@@ -109,8 +109,6 @@ func sqlNullString(v string) any {
 	return v
 }
 
-const eventUnix = `CAST(strftime('%s', substr(at, 1, 19)) AS INTEGER)`
-
 // ListStoredEvents returns stored events for a device (plus global
 // rows with no device) in [from, to), ordered by at ascending.
 func (s *Store) ListStoredEvents(deviceID string, from, to time.Time) ([]Event, error) {
@@ -119,8 +117,8 @@ func (s *Store) ListStoredEvents(deviceID string, from, to time.Time) ([]Event, 
 		       COALESCE(cause, ''), COALESCE(confidence, ''), data
 		FROM device_events
 		WHERE (device_id = ? OR device_id IS NULL)
-		  AND `+eventUnix+` >= ? AND `+eventUnix+` < ?
-		ORDER BY at, id`, deviceID, from.Unix(), to.Unix())
+		  AND at >= ? AND at < ?
+		ORDER BY at, id`, deviceID, fmtTime(from), fmtTime(to))
 	if err != nil {
 		return nil, err
 	}
@@ -181,9 +179,9 @@ func (s *Store) CreateMaintenanceWindow(w MaintenanceWindow) (string, error) {
 		INSERT INTO maintenance_windows(
 			id, device_id, starts_at, ends_at, timezone, reason, created_at)
 		VALUES(?, ?, ?, ?, ?, ?, ?)`,
-		w.ID, deviceAny, w.StartsAt.UTC().Format(time.RFC3339Nano),
-		w.EndsAt.UTC().Format(time.RFC3339Nano), w.Timezone, w.Reason,
-		now.Format(time.RFC3339Nano)); err != nil {
+		w.ID, deviceAny, fmtTime(w.StartsAt),
+		fmtTime(w.EndsAt), w.Timezone, w.Reason,
+		fmtTime(now)); err != nil {
 		return "", err
 	}
 	return w.ID, nil

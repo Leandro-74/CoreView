@@ -120,3 +120,70 @@ func TestIntervalDefaultAndBounds(t *testing.T) {
 		t.Fatal("interval 0 accepted")
 	}
 }
+
+func TestFixedTimestampOrderingAndMigration(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "norm.db")
+	s, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := protocol.HashSecret("code-ts")
+	if _, _, err := s.CreateEnrollment(h, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	dev, err := s.RedeemEnrollment(h, "srv-ts", "pub-ts", "fp-ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	// Sub-second ordering: .5s > .0s even though RFC3339Nano ".5Z" < "Z" in ASCII.
+	if _, err := s.InsertReport(dev.ID, protocol.Report{BootID: "b", AgentStartID: "s", Seq: 1, CollectedAt: base}, base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InsertReport(dev.ID, protocol.Report{BootID: "b", AgentStartID: "s", Seq: 2, CollectedAt: base.Add(500 * time.Millisecond)}, base.Add(500*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InsertReport(dev.ID, protocol.Report{BootID: "b", AgentStartID: "s", Seq: 3, CollectedAt: base.Add(500 * time.Millisecond)}, base.Add(500*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := s.LatestReport(dev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.Report.Seq != 3 {
+		t.Fatalf("latest seq = %d, want 3 (sub-second + seq tiebreak)", latest.Report.Seq)
+	}
+	// Sub-second half-open ReportHistory boundary: [base+500ms, base+501ms) should include seq 2 and 3, excluding seq 1.
+	hist, err := s.ReportHistory(dev.ID, base.Add(500*time.Millisecond), base.Add(501*time.Millisecond), true, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hist) != 2 || hist[0].Report.Seq != 2 || hist[1].Report.Seq != 3 {
+		t.Fatalf("sub-second history = %+v, want seq 2 then 3", hist)
+	}
+	// Inject legacy variable-width RFC3339Nano row and reset migration marker to verify normalization on reopen.
+	if _, err := s.db.Exec(
+		`INSERT INTO reports(device_id, boot_id, agent_start_id, seq, ingested_at, uptime_seconds) VALUES(?, 'b', 'legacy', 99, ?, 1)`,
+		dev.ID, base.Add(250*time.Millisecond).Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM settings WHERE key = ?`, settingTimestampsNormalized); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	var stored string
+	if err := s2.db.QueryRow(`SELECT ingested_at FROM reports WHERE agent_start_id = 'legacy' AND seq = 99`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	want := base.Add(250 * time.Millisecond).UTC().Format(fixedRFC3339Nano)
+	if stored != want {
+		t.Fatalf("normalized ingested_at = %q, want %q", stored, want)
+	}
+}
