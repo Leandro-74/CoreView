@@ -91,7 +91,7 @@ data class ViewerConfig(
 data class ViewerLoginRequest(
     @SerialName("username") val username: String,
     @SerialName("password") val password: String,
-    @SerialName("scope") val scope: String = "viewer",
+    @SerialName("scope") val scope: String,
 )
 
 @Serializable
