@@ -2,9 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#eaeaea">
   <title>CoreView</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <script src="js/theme-init.js"></script>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/components.css">
+  <link rel="stylesheet" href="styles/layout.css">
+  <link rel="stylesheet" href="styles/desktop.css">
 </head>
 <body>
-  <div id="app">Loading…</div>
+  <a href="#view-root" class="skip-link" id="skip-link">Skip to main content</a>
+  <div id="app" class="app-boot">
+    <div class="boot-shell" aria-busy="true">
+      <div class="boot-spinner"></div>
+    </div>
+  </div>
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>
