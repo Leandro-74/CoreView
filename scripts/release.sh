@@ -83,7 +83,7 @@ done
 
 cd "$OUT_ABS"
 : > SHA256SUMS
-for f in $(ls *.tar.gz | sort); do
+for f in $(LC_ALL=C printf '%s\n' "coreview-$VERSION-"*.tar.gz | sort); do
     sha256sum "$f" >> SHA256SUMS
 done
 

@@ -64,7 +64,8 @@ Instale o servidor como serviço systemd (o arquivo traz a unidade e um exemplo 
 
 ```bash
 id coreview >/dev/null 2>&1 || sudo useradd --system --home /var/lib/coreview coreview
-sudo install -m 0755 -d /var/lib/coreview /etc/coreview
+sudo install -m 0750 -o coreview -g coreview -d /var/lib/coreview
+sudo install -m 0755 -d /etc/coreview
 sudo install -m 0755 coreview coreview-agent /usr/local/bin/
 sudo install -m 0644 coreview.service /etc/systemd/system/
 sudo install -m 0600 server.env.example /etc/coreview/server.env
@@ -174,13 +175,13 @@ Contas de navegador são separadas das credenciais dos agentes e do token bearer
 - **Servidor `-tls-cert-file` / `-tls-key-file`**: servir HTTPS diretamente.
 - **Agente `-server`**: URL base do servidor. Guardada na inscrição; `-data-dir` muda onde ficam a chave do dispositivo e a fila offline.
 - **Agente `-interval-seconds`**: fixar um intervalo local; `0` segue a configuração do servidor.
-- **Agente `service install|uninstall|status`**: instalar o agente como serviço de inicialização (systemd no Linux — unidade de sistema por padrão, `-user` para unidade de usuário; Serviço do Windows no Windows, início automático atrasado). Inscreva primeiro com o mesmo `-data-dir` que o serviço usará (padrões do serviço: `/var/lib/coreview-agent` no Linux, `C:\ProgramData\CoreView\Agent` no Windows); instalar/desinstalar são idempotentes e, no Windows, o modo serviço grava log em `<data-dir>/agent.log`. A unidade Linux é isolada (`ProtectSystem=strict`, `PrivateTmp`): mantenha o binário e o diretório de dados fora de `/tmp`.
+- **Agente `service install|uninstall|status`**: instalar o agente como serviço de inicialização (systemd no Linux — unidade de sistema por padrão, `-user` para unidade de usuário; Serviço do Windows no Windows, início automático atrasado). Inscreva primeiro com o mesmo `-data-dir` que o serviço usará (padrões: `/var/lib/coreview-agent` no sistema Linux, `~/.config/coreview-agent` com `-user`, `C:\ProgramData\CoreView\Agent` no Windows); instalar/desinstalar são idempotentes (reinstalar reinicia um serviço já ativo para aplicar novas opções), `service status` no Windows funciona sem elevação e o modo serviço do Windows rotaciona `agent.log` em 5 MiB. A unidade de sistema Linux é isolada (`ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`): mantenha o binário e o diretório de dados fora de `/tmp` e `/home`, ou use `-user`.
 
 ## Estrutura do projeto
 
 ```
 CoreView/
-├── cmd/coreview/         # binário do servidor (somente API)
+├── cmd/coreview/         # binário do servidor (API e painel web embutido)
 ├── cmd/coreview-agent/   # binário do agente (Linux/Windows)
 ├── internal/protocol/    # tipos da comunicação e assinatura Ed25519
 ├── internal/store/       # armazenamento SQLite (WAL, escritor único)
@@ -199,7 +200,7 @@ O agente reporta a cada segundo por padrão, seguindo o intervalo configurado no
 
 ## Contribuindo
 
-Encontrou um bug ou tem uma ideia? Abra uma issue depois que o remote no GitHub for criado. Até lá, veja `docs/STATUS.md` para os bloqueios atuais e os próximos passos.
+Encontrou um bug ou tem uma ideia? Abra uma issue em [GitHub Issues](https://github.com/Leandro-74/CoreView/issues). Veja `docs/STATUS.md` para o estado atual de verificação e os próximos passos.
 
 ## Licença
 

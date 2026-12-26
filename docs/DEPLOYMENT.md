@@ -46,7 +46,8 @@ sha256sum -c ../SHA256SUMS   # verify BEFORE extracting in real use
 
 id coreview >/dev/null 2>&1 || sudo useradd --system \
   --home /var/lib/coreview coreview
-sudo install -m 0755 -d /var/lib/coreview /etc/coreview
+sudo install -m 0750 -o coreview -g coreview -d /var/lib/coreview
+sudo install -m 0755 -d /etc/coreview
 sudo install -m 0755 coreview coreview-agent /usr/local/bin/
 sudo install -m 0644 coreview.service /etc/systemd/system/
 sudo install -m 0600 server.env.example /etc/coreview/server.env
@@ -105,7 +106,11 @@ $env:COREVIEW_ENROLL_CODE = '<code>'
 ```
 
 The agent initiates outbound connections only; no inbound ports are
-needed on monitored hosts.
+needed on monitored hosts. On Linux, the system agent unit runs with
+`ProtectSystem=strict`, `ProtectHome=true`, and `PrivateTmp=true` —
+keep both the binary and `-data-dir` outside `/tmp` and `/home` (for
+example under `/usr/local/bin` and `/var/lib/coreview-agent`), or pass
+`-user` for a per-user service under `$HOME`.
 
 ## Backup before upgrading
 

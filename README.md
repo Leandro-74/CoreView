@@ -65,7 +65,8 @@ unit and an env example):
 
 ```bash
 id coreview >/dev/null 2>&1 || sudo useradd --system --home /var/lib/coreview coreview
-sudo install -m 0755 -d /var/lib/coreview /etc/coreview
+sudo install -m 0750 -o coreview -g coreview -d /var/lib/coreview
+sudo install -m 0755 -d /etc/coreview
 sudo install -m 0755 coreview coreview-agent /usr/local/bin/
 sudo install -m 0644 coreview.service /etc/systemd/system/
 sudo install -m 0600 server.env.example /etc/coreview/server.env
@@ -181,13 +182,13 @@ Browser accounts are separate from agent credentials and from the bearer admin t
 - **Server `-tls-cert-file` / `-tls-key-file`**: serve HTTPS directly.
 - **Agent `-server`**: server base URL. Stored at enrollment; `-data-dir` changes where the device key and offline spool live.
 - **Agent `-interval-seconds`**: pin a local interval; `0` follows the server setting.
-- **Agent `service install|uninstall|status`**: install the agent as a boot-time service (systemd on Linux — system unit by default, `-user` for a per-user unit; Windows Service on Windows, automatic delayed start). Enroll first with the same `-data-dir` the service will use (service defaults: `/var/lib/coreview-agent` on Linux, `C:\ProgramData\CoreView\Agent` on Windows); install/uninstall are idempotent, and on Windows service mode logs to `<data-dir>/agent.log`. The Linux unit is sandboxed (`ProtectSystem=strict`, `PrivateTmp`): keep the binary and data directory out of `/tmp`.
+- **Agent `service install|uninstall|status`**: install the agent as a boot-time service (systemd on Linux — system unit by default, `-user` for a per-user unit; Windows Service on Windows, automatic delayed start). Enroll first with the same `-data-dir` the service will use (defaults: `/var/lib/coreview-agent` for Linux system units, `~/.config/coreview-agent` for `-user`, `C:\ProgramData\CoreView\Agent` on Windows); install/uninstall are idempotent (reinstalling restarts a running service so new options apply), `service status` on Windows works without elevation, and Windows service mode rotates `agent.log` at 5 MiB. The Linux system unit is sandboxed (`ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`): keep the binary and data directory out of `/tmp` and `/home`, or use `-user`.
 
 ## Project structure
 
 ```
 CoreView/
-├── cmd/coreview/         # server binary (API only)
+├── cmd/coreview/         # server binary (API and embedded web dashboard)
 ├── cmd/coreview-agent/   # agent binary (Linux/Windows)
 ├── internal/protocol/    # wire types and Ed25519 signing
 ├── internal/store/       # SQLite storage (WAL, single writer)
@@ -206,7 +207,7 @@ The agent reports every second by default, following the server-side interval se
 
 ## Contributing
 
-Found a bug or have an idea? Open an issue after the GitHub remote is created. Until then, see `docs/STATUS.md` for the current blockers and next steps.
+Found a bug or have an idea? Open an issue on [GitHub Issues](https://github.com/Leandro-74/CoreView/issues). See `docs/STATUS.md` for current verification status and next steps.
 
 ## License
 

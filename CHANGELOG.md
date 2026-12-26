@@ -88,3 +88,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   agent (Linux guest CPU math, Windows `NtQuerySystemInformation` boot ID,
   strict key loading, poison-pill spool drop, atomic low-water spool
   compaction), and embedded WebUI lifecycle stability (#21, #22, #23, #24).
+- Agent service & packaging polish: `service install -user` now defaults
+  `-data-dir` to the per-user config directory, reinstalling a running
+  service restarts it on Linux and Windows, Windows `service status`
+  queries the SCM without requiring elevation, Windows service `agent.log`
+  rotates at 5 MiB, Windows agent secret storage restricts directory/file
+  ACLs, systemd server install instructions set `coreview:coreview`
+  ownership on `/var/lib/coreview`, and `scripts/release.sh` checksums
+  only the built `$VERSION` archives (#27).
