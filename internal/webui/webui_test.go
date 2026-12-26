@@ -49,4 +49,49 @@ func TestHandlerRoutesAndHeaders(t *testing.T) {
 	if !strings.Contains(rec.Header().Get("Content-Type"), "application/json") {
 		t.Fatalf("unknown /api/ Content-Type = %q", rec.Header().Get("Content-Type"))
 	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") {
+		t.Fatalf("unknown /api/ CSP = %q", csp)
+	}
+}
+
+func TestHandlerRejectsDirectoryListings(t *testing.T) {
+	h := Handler()
+	for _, p := range []string{"/js/", "/styles/", "/js", "/styles/components"} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		// /js and /styles (no trailing slash) may 404 directly; directory
+		// paths must never return a listing.
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("GET %s = %d, want 404 (no directory listing)", p, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), "main.js") || strings.Contains(rec.Body.String(), "tokens.css") {
+			t.Fatalf("GET %s leaked a directory listing", p)
+		}
+	}
+}
+
+func TestHandlerCSPOnMethodNotAllowedAndStyle(t *testing.T) {
+	h := Handler()
+
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST / = %d, want 405", rec.Code)
+	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") {
+		t.Fatalf("405 CSP = %q", csp)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	csp := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "style-src-attr 'unsafe-inline'") {
+		t.Fatalf("CSP missing style-src-attr: %q", csp)
+	}
+	if strings.Contains(csp, "style-src 'self' 'unsafe-inline'") {
+		t.Fatalf("CSP style-src still allows injected style elements: %q", csp)
+	}
 }

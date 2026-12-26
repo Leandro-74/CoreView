@@ -12,7 +12,7 @@ import (
 //go:embed all:static
 var staticFS embed.FS
 
-const cspHeader = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+const cspHeader = "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
 // Handler serves the single-page dashboard from embedded static assets.
 // Requests under /api/ fall through to a JSON 404 so unknown API
@@ -29,6 +29,7 @@ func Handler() http.Handler {
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", cspHeader)
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
@@ -41,8 +42,6 @@ func Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-
-		w.Header().Set("Content-Security-Policy", cspHeader)
 
 		clean := path.Clean("/" + r.URL.Path)
 		if clean == "/" || clean == "/index.html" {
@@ -57,10 +56,13 @@ func Handler() http.Handler {
 
 		rel := strings.TrimPrefix(clean, "/")
 		if f, openErr := sub.Open(rel); openErr == nil {
+			info, statErr := f.Stat()
 			_ = f.Close()
-			w.Header().Set("Cache-Control", "no-cache")
-			fileServer.ServeHTTP(w, r)
-			return
+			if statErr == nil && !info.IsDir() {
+				w.Header().Set("Cache-Control", "no-cache")
+				fileServer.ServeHTTP(w, r)
+				return
+			}
 		}
 
 		http.NotFound(w, r)
