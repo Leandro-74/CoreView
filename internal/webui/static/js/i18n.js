@@ -298,6 +298,7 @@ const DICT = {
     "enroll.windows_tab": "Windows (PowerShell)",
     "enroll.qr_caption": "Contains server URL and one-time pairing code.",
     "enroll.qr_label": "Enrollment QR code",
+    "enroll.regen_note": "Generating a new code does not invalidate previous codes — they stay valid until they expire.",
 
     "account.title": "Dashboard account",
     "account.signed_in_as": "Signed in as",
@@ -621,6 +622,7 @@ const DICT = {
     "enroll.windows_tab": "Windows (PowerShell)",
     "enroll.qr_caption": "Contém o endereço do servidor e o código único.",
     "enroll.qr_label": "Código QR para adicionar dispositivo",
+    "enroll.regen_note": "Gerar um novo código não invalida os códigos anteriores — eles permanecem válidos até expirar.",
 
     "account.title": "Conta do painel",
     "account.signed_in_as": "Conectado como",

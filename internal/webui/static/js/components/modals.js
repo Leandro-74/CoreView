@@ -448,6 +448,7 @@ export async function openEnrollDialog({ onDone } = {}) {
               <code id="enroll-code-val" translate="no">${esc(data.code)}</code>
               <button type="button" class="btn btn-ghost btn-icon" id="copy-enroll-code" title="${esc(t("common.copy"))}" aria-label="${esc(t("common.copy"))}">${icon("copy", "icon-sm")}</button>
             </div>
+            <span class="field-hint">${esc(t("enroll.regen_note"))}</span>
           </div>
 
           <div class="field">
