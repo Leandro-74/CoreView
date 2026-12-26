@@ -86,11 +86,11 @@ function renderFleet(container, { onNavigate, onAddDevice }) {
         </div>
         <div class="adw-group">
           ${filtered.map((d) => `
-            <div class="adw-row adw-row-interactive" data-select-device="${esc(d.id)}" role="button" tabindex="0">
+            <button type="button" class="adw-row adw-row-interactive" data-select-device="${esc(d.id)}">
               <div class="adw-row-main">
                 <div class="adw-row-title">
                   <span class="status-dot ${esc(d.contact_state)}"></span>
-                  <span>${esc(d.name)}</span>
+                  <span translate="no">${esc(d.name)}</span>
                   <span class="pill">${icon(deviceClassIcon(d.device_class), "icon-sm")}<span>${esc(t(`device.class.${d.device_class}`))}</span></span>
                   ${d.maintenance_active ? `<span class="pill pill-paused">${esc(t("overview.maintenance"))}</span>` : ""}
                   ${d.flapping ? `<span class="pill pill-warning">${esc(t("overview.flapping"))}</span>` : ""}
@@ -101,7 +101,7 @@ function renderFleet(container, { onNavigate, onAddDevice }) {
                 <span class="pill tabular">${esc(t("overview.interval_badge", { sec: d.expected_interval_seconds }))}</span>
                 <span class="pill ${statusPillClass(d.contact_state)}">${esc(t(`state.${d.contact_state}`))}</span>
               </div>
-            </div>
+            </button>
           `).join("")}
         </div>
       </div>
@@ -150,16 +150,9 @@ function renderFleet(container, { onNavigate, onAddDevice }) {
   });
 
   container.querySelectorAll("[data-select-device]").forEach((row) => {
-    const pick = () => {
+    row.addEventListener("click", () => {
       setSelectedDevice(row.dataset.selectDevice);
       refreshData(true);
-    };
-    row.addEventListener("click", pick);
-    row.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        pick();
-      }
     });
   });
 }
@@ -185,7 +178,7 @@ function renderDeviceDetail(container, { onNavigate }) {
       <div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <span class="status-dot ${esc(dev.contact_state)}"></span>
-          <h1 class="page-title">${esc(dev.name)}</h1>
+          <h1 class="page-title" translate="no">${esc(dev.name)}</h1>
           <span class="pill">${icon(deviceClassIcon(dev.device_class), "icon-sm")}<span>${esc(t(`device.class.${dev.device_class}`))}</span></span>
           ${dev.maintenance_active ? `<span class="pill pill-paused">${esc(t("overview.maintenance"))}</span>` : ""}
           ${dev.flapping ? `<span class="pill pill-warning">${esc(t("overview.flapping"))}</span>` : ""}

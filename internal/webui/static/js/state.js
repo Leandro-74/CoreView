@@ -22,6 +22,7 @@ export const store = {
   reportsWindow: "15m",
   timeline: [],
   timelineWindow: "24h",
+  timelineCategory: "all",
   incidents: [],
   incidentFilter: "all",
   incidentScope: "all",
@@ -65,6 +66,40 @@ export function setServerInterval(seconds) {
   notify();
 }
 
+export function routeHref(route, overrides = {}) {
+  const r = route || store.route || "overview";
+  const sp = new URLSearchParams();
+  const device = overrides.device !== undefined ? overrides.device : store.selectedDeviceId;
+  if (device && r !== "settings" && r !== "rules") sp.set("device", device);
+
+  if (r === "metrics") {
+    const win = overrides.win ?? store.reportsWindow;
+    if (win && win !== "15m") sp.set("win", win);
+  } else if (r === "timeline") {
+    const win = overrides.win ?? store.timelineWindow;
+    const cat = overrides.cat ?? store.timelineCategory;
+    if (win && win !== "24h") sp.set("win", win);
+    if (cat && cat !== "all") sp.set("cat", cat);
+  } else if (r === "incidents") {
+    const st = overrides.state ?? store.incidentFilter;
+    const sc = overrides.scope ?? store.incidentScope;
+    if (st && st !== "all") sp.set("state", st);
+    if (sc && sc !== "all") sp.set("scope", sc);
+  } else if (r === "settings") {
+    const tab = overrides.tab ?? store.settingsTab;
+    if (tab && tab !== "appearance") sp.set("tab", tab);
+  }
+  const qs = sp.toString();
+  return qs ? `#/${r}?${qs}` : `#/${r}`;
+}
+
+export function syncUrlState() {
+  const next = routeHref(store.route);
+  if (window.location.hash !== next) {
+    history.replaceState(null, "", next);
+  }
+}
+
 export function setSelectedDevice(id) {
   store.selectedDeviceId = id || "";
   try {
@@ -73,6 +108,7 @@ export function setSelectedDevice(id) {
   store.deviceDetail = null;
   store.reports = [];
   store.timeline = [];
+  syncUrlState();
   notify();
 }
 

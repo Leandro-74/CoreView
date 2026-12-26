@@ -1,5 +1,25 @@
 /* CoreView Shell & Page Layouts */
 
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: 120;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: var(--shadow-md);
+  text-decoration: none;
+}
+
+.skip-link:focus-visible {
+  top: 12px;
+  text-decoration: none;
+}
+
 .app-boot {
   min-height: 100vh;
 }
@@ -318,12 +338,14 @@
   font-weight: 500;
   cursor: pointer;
   text-align: left;
+  text-decoration: none;
   transition: background var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
 }
 
 .nav-item:hover {
   background: color-mix(in srgb, var(--bg-surface) 65%, transparent);
   color: var(--text-primary);
+  text-decoration: none;
 }
 
 .nav-item.is-active {

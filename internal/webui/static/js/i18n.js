@@ -10,6 +10,7 @@ const DICT = {
     "nav.rules": "Alert Rules",
     "nav.settings": "Settings",
     "nav.menu": "Open navigation",
+    "nav.skip": "Skip to main content",
 
     "device.all": "All devices",
     "device.all_sub": "{online} of {total} online",
@@ -302,6 +303,7 @@ const DICT = {
     "nav.rules": "Regras de Alerta",
     "nav.settings": "Configurações",
     "nav.menu": "Abrir navegação",
+    "nav.skip": "Ir para o conteúdo principal",
 
     "device.all": "Todos os dispositivos",
     "device.all_sub": "{online} de {total} ativos",

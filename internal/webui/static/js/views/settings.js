@@ -4,7 +4,7 @@ import { showToast } from "../components/toast.js";
 import { esc, formatRelative } from "../format.js";
 import { getLang, setLang, t } from "../i18n.js";
 import { deviceClassIcon, icon } from "../icons.js";
-import { getIntervalSeconds, refreshData, setServerInterval, store } from "../state.js";
+import { getIntervalSeconds, refreshData, routeHref, setServerInterval, store } from "../state.js";
 
 const TABS = [
   { id: "appearance", icon: "sun" },
@@ -512,14 +512,17 @@ export function render(container, ctx) {
 
     <div class="settings-layout">
       <nav class="settings-nav" aria-label="Settings sections">
-        ${TABS.map((item) => `
-          <button type="button" class="nav-item ${tab === item.id ? "is-active" : ""}" data-stab="${item.id}">
+        ${TABS.map((item) => {
+          const active = tab === item.id;
+          return `
+          <a href="${esc(routeHref("settings", { tab: item.id }))}" class="nav-item ${active ? "is-active" : ""}" data-stab="${item.id}" ${active ? 'aria-current="page"' : ""}>
             <span class="nav-item-left">
               ${icon(item.icon, "icon-sm")}
               <span>${esc(t(`settings.tab.${item.id}`))}</span>
             </span>
-          </button>
-        `).join("")}
+          </a>
+          `;
+        }).join("")}
       </nav>
       <div class="settings-pane" id="settings-pane"></div>
     </div>
@@ -533,11 +536,9 @@ export function render(container, ctx) {
   else if (tab === "devices") renderDevices(pane);
   else if (tab === "account") renderAccount(pane);
 
-  container.querySelectorAll("[data-stab]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      store.settingsTab = btn.dataset.stab;
-      mountedTab = "";
-      render(container, { ...ctx, routeChanged: true });
+  container.querySelectorAll("[data-stab]").forEach((link) => {
+    link.addEventListener("click", () => {
+      store.settingsTab = link.dataset.stab;
     });
   });
 }

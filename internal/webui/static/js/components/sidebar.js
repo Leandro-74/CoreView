@@ -4,6 +4,7 @@ import { icon } from "../icons.js";
 import {
   getIntervalSeconds,
   refreshData,
+  routeHref,
   setSelectedDevice,
   store,
   togglePaused
@@ -85,11 +86,11 @@ function openPopover(anchorBtn, onAddDevice, onNavigate) {
     `;
 
     const devRows = filtered.map((d) => `
-      <button type="button" class="device-option ${store.selectedDeviceId === d.id ? "is-selected" : ""}" data-dev-id="${esc(d.id)}">
+      <button type="button" class="device-option ${store.selectedDeviceId === d.id ? "is-selected" : ""}" data-dev-id="${esc(d.id)}" role="option" aria-selected="${store.selectedDeviceId === d.id ? "true" : "false"}">
         <span class="device-option-main">
           <span class="status-dot ${esc(d.contact_state)}"></span>
           <span class="device-picker-text">
-            <span class="device-option-name">${esc(d.name)}</span>
+            <span class="device-option-name" translate="no">${esc(d.name)}</span>
             <span class="device-option-sub">${esc(t(`state.${d.contact_state}`))}</span>
           </span>
         </span>
@@ -180,7 +181,7 @@ export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) 
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <aside class="sidebar" aria-label="Primary navigation">
         <div class="sidebar-head">
-          <a href="#/overview" class="brand-lockup" style="text-decoration:none">
+          <a href="${esc(routeHref("overview"))}" class="brand-lockup" style="text-decoration:none" translate="no">
             <span class="brand-mark brand-mark-sm">${icon("brand")}</span>
             <span>CoreView</span>
           </a>
@@ -188,11 +189,11 @@ export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) 
 
         <div class="sidebar-section">
           <div class="device-picker-wrap">
-            <button type="button" class="device-picker-btn" id="device-picker-trigger" aria-haspopup="listbox" aria-label="${esc(t("device.selector"))}">
+            <button type="button" class="device-picker-btn" id="device-picker-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="device-popover" aria-label="${esc(t("device.selector"))}">
               <span class="device-picker-info">
                 <span class="status-dot ${esc(meta.dot)}" id="picker-dot"></span>
                 <span class="device-picker-text">
-                  <span class="device-picker-name" id="picker-name">${esc(meta.name)}</span>
+                  <span class="device-picker-name" id="picker-name" translate="no">${esc(meta.name)}</span>
                   <span class="device-picker-meta" id="picker-sub">${esc(meta.sub)}</span>
                 </span>
               </span>
@@ -201,26 +202,29 @@ export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) 
           </div>
         </div>
 
-        <nav class="sidebar-nav" id="sidebar-nav">
-          ${navItems.map((item) => `
-            <button type="button" class="nav-item ${store.route === item.id ? "is-active" : ""}" data-nav="${esc(item.id)}">
+        <nav class="sidebar-nav" id="sidebar-nav" aria-label="Main sections">
+          ${navItems.map((item) => {
+            const active = store.route === item.id;
+            return `
+            <a href="${esc(routeHref(item.id))}" class="nav-item ${active ? "is-active" : ""}" data-nav="${esc(item.id)}" ${active ? 'aria-current="page"' : ""}>
               <span class="nav-item-left">
                 ${icon(item.icon)}
                 <span>${esc(item.label)}</span>
               </span>
               ${item.badge > 0 ? `<span class="nav-badge tabular" id="incidents-nav-badge">${item.badge}</span>` : ""}
-            </button>
-          `).join("")}
+            </a>
+            `;
+          }).join("")}
         </nav>
 
         <div class="sidebar-foot">
           <div class="sync-bar">
             <span id="sync-status-label" title="${store.lastSyncedAt ? esc(formatRelative(store.lastSyncedAt)) : ""}">${esc(syncText)}</span>
             <div class="sync-actions">
-              <button type="button" class="btn btn-ghost btn-icon" id="sync-pause-btn" title="${esc(store.paused ? t("sync.resume") : t("sync.pause"))}">
+              <button type="button" class="btn btn-ghost btn-icon" id="sync-pause-btn" title="${esc(store.paused ? t("sync.resume") : t("sync.pause"))}" aria-label="${esc(store.paused ? t("sync.resume") : t("sync.pause"))}">
                 ${icon(store.paused ? "play" : "pause", "icon-sm")}
               </button>
-              <button type="button" class="btn btn-ghost btn-icon" id="sync-now-btn" title="${esc(t("sync.refresh_now"))}">
+              <button type="button" class="btn btn-ghost btn-icon" id="sync-now-btn" title="${esc(t("sync.refresh_now"))}" aria-label="${esc(t("sync.refresh_now"))}">
                 ${icon("refresh", "icon-sm")}
               </button>
             </div>
@@ -228,13 +232,13 @@ export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) 
 
           <div class="account-bar">
             <div class="account-user">
-              <span class="account-avatar">${esc(initials)}</span>
-              <span class="account-name">${esc(username)}</span>
+              <span class="account-avatar" aria-hidden="true">${esc(initials)}</span>
+              <span class="account-name" translate="no">${esc(username)}</span>
             </div>
             <div class="account-actions">
-              <button type="button" class="btn btn-ghost btn-icon gear-btn ${store.route === "settings" ? "is-active" : ""}" id="settings-gear-btn" title="${esc(t("nav.settings"))}" aria-label="${esc(t("nav.settings"))}">
+              <a href="${esc(routeHref("settings"))}" class="btn btn-ghost btn-icon gear-btn ${store.route === "settings" ? "is-active" : ""}" id="settings-gear-btn" title="${esc(t("nav.settings"))}" aria-label="${esc(t("nav.settings"))}" ${store.route === "settings" ? 'aria-current="page"' : ""}>
                 ${icon("settings")}
-              </button>
+              </a>
               <button type="button" class="btn btn-ghost btn-icon" id="logout-btn" title="${esc(t("auth.logout"))}" aria-label="${esc(t("auth.logout"))}">
                 ${icon("logout", "icon-sm")}
               </button>
@@ -250,13 +254,13 @@ export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) 
           </button>
           <div class="device-picker-info" style="justify-content:center">
             <span class="status-dot ${esc(meta.dot)}" id="mobile-dot"></span>
-            <span class="device-picker-name" id="mobile-name">${esc(meta.name)}</span>
+            <span class="device-picker-name" id="mobile-name" translate="no">${esc(meta.name)}</span>
           </div>
-          <button type="button" class="btn btn-ghost btn-icon gear-btn ${store.route === "settings" ? "is-active" : ""}" id="mobile-gear-btn" aria-label="${esc(t("nav.settings"))}">
+          <a href="${esc(routeHref("settings"))}" class="btn btn-ghost btn-icon gear-btn ${store.route === "settings" ? "is-active" : ""}" id="mobile-gear-btn" aria-label="${esc(t("nav.settings"))}" ${store.route === "settings" ? 'aria-current="page"' : ""}>
             ${icon("settings")}
-          </button>
+          </a>
         </header>
-        <main class="main-content" id="view-root"></main>
+        <main class="main-content" id="view-root" tabindex="-1"></main>
       </div>
     </div>
   `;
@@ -270,20 +274,8 @@ export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) 
   const trigger = root.querySelector("#device-picker-trigger");
   trigger?.addEventListener("click", () => openPopover(trigger, onAddDevice, onNavigate));
 
-  root.querySelectorAll("[data-nav]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      toggleDrawer(false);
-      onNavigate(btn.dataset.nav);
-    });
-  });
-
-  root.querySelector("#settings-gear-btn")?.addEventListener("click", () => {
-    toggleDrawer(false);
-    onNavigate("settings");
-  });
-  root.querySelector("#mobile-gear-btn")?.addEventListener("click", () => {
-    toggleDrawer(false);
-    onNavigate("settings");
+  root.querySelectorAll("[data-nav], #settings-gear-btn, #mobile-gear-btn").forEach((link) => {
+    link.addEventListener("click", () => toggleDrawer(false));
   });
 
   root.querySelector("#sync-pause-btn")?.addEventListener("click", () => togglePaused());
@@ -305,17 +297,22 @@ export function updateSidebarChrome(root) {
   if (mDot) mDot.className = `status-dot ${meta.dot}`;
   if (mName) mName.textContent = meta.name;
 
-  root.querySelectorAll("[data-nav]").forEach((btn) => {
-    const isIncidents = btn.dataset.nav === "incidents";
-    btn.classList.toggle("is-active", store.route === btn.dataset.nav);
+  root.querySelectorAll("[data-nav]").forEach((link) => {
+    const id = link.dataset.nav;
+    const isIncidents = id === "incidents";
+    const active = store.route === id;
+    link.classList.toggle("is-active", active);
+    link.setAttribute("href", routeHref(id));
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
     if (isIncidents) {
-      let badge = btn.querySelector("#incidents-nav-badge");
+      let badge = link.querySelector("#incidents-nav-badge");
       if (store.firingBadgeCount > 0) {
         if (!badge) {
           badge = document.createElement("span");
           badge.id = "incidents-nav-badge";
           badge.className = "nav-badge tabular";
-          btn.appendChild(badge);
+          link.appendChild(badge);
         }
         badge.textContent = String(store.firingBadgeCount);
       } else if (badge) {
@@ -324,8 +321,15 @@ export function updateSidebarChrome(root) {
     }
   });
 
-  root.querySelector("#settings-gear-btn")?.classList.toggle("is-active", store.route === "settings");
-  root.querySelector("#mobile-gear-btn")?.classList.toggle("is-active", store.route === "settings");
+  for (const gearId of ["#settings-gear-btn", "#mobile-gear-btn"]) {
+    const gear = root.querySelector(gearId);
+    if (!gear) continue;
+    const isSettings = store.route === "settings";
+    gear.classList.toggle("is-active", isSettings);
+    gear.setAttribute("href", routeHref("settings"));
+    if (isSettings) gear.setAttribute("aria-current", "page");
+    else gear.removeAttribute("aria-current");
+  }
 
   const syncLabel = root.querySelector("#sync-status-label");
   if (syncLabel) {

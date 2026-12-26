@@ -2,7 +2,7 @@ import { deriveNetworkRates, renderTimeSeriesChart } from "../charts.js";
 import { esc, formatRate } from "../format.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
-import { refreshData, setSelectedDevice, store } from "../state.js";
+import { refreshData, setSelectedDevice, store, syncUrlState } from "../state.js";
 
 const WINDOWS = ["15m", "1h", "6h", "24h", "7d"];
 
@@ -24,15 +24,15 @@ function renderDeviceChooser(container, title, desc) {
     ` : `
       <div class="adw-group">
         ${devices.map((d) => `
-          <div class="adw-row adw-row-interactive" data-pick-device="${esc(d.id)}" role="button" tabindex="0">
+          <button type="button" class="adw-row adw-row-interactive" data-pick-device="${esc(d.id)}">
             <div class="adw-row-main">
               <div class="adw-row-title">
                 <span class="status-dot ${esc(d.contact_state)}"></span>
-                <span>${esc(d.name)}</span>
+                <span translate="no">${esc(d.name)}</span>
               </div>
               <div class="adw-row-desc">${esc(t(`state.${d.contact_state}`))}</div>
             </div>
-          </div>
+          </button>
         `).join("")}
       </div>
     `}
@@ -92,6 +92,7 @@ export function render(container) {
   container.querySelectorAll("[data-win]").forEach((btn) => {
     btn.addEventListener("click", () => {
       store.reportsWindow = btn.dataset.win;
+      syncUrlState();
       refreshData(true);
     });
   });

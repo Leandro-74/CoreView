@@ -1,12 +1,10 @@
 import { esc, formatCause, formatDateTime, formatRelative } from "../format.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
-import { refreshData, setSelectedDevice, store } from "../state.js";
+import { refreshData, setSelectedDevice, store, syncUrlState } from "../state.js";
 
 const WINDOWS = ["24h", "7d", "30d", "all"];
 const CATEGORIES = ["all", "contact", "system", "ingest", "maintenance"];
-
-let categoryFilter = "all";
 
 function eventCategory(type) {
   switch (type) {
@@ -62,15 +60,15 @@ export function render(container) {
       </div>
       <div class="adw-group">
         ${devices.map((d) => `
-          <div class="adw-row adw-row-interactive" data-tl-pick="${esc(d.id)}" role="button" tabindex="0">
+          <button type="button" class="adw-row adw-row-interactive" data-tl-pick="${esc(d.id)}">
             <div class="adw-row-main">
               <div class="adw-row-title">
                 <span class="status-dot ${esc(d.contact_state)}"></span>
-                <span>${esc(d.name)}</span>
+                <span translate="no">${esc(d.name)}</span>
               </div>
               <div class="adw-row-desc">${esc(t(`state.${d.contact_state}`))}</div>
             </div>
-          </div>
+          </button>
         `).join("")}
       </div>
     `;
@@ -85,7 +83,7 @@ export function render(container) {
 
   const events = [...(store.timeline || [])]
     .reverse()
-    .filter((ev) => categoryFilter === "all" || eventCategory(ev.type) === categoryFilter);
+    .filter((ev) => store.timelineCategory === "all" || eventCategory(ev.type) === store.timelineCategory);
 
   container.innerHTML = `
     <div class="page-head">
@@ -103,7 +101,7 @@ export function render(container) {
         </div>
         <div class="segmented" role="group" aria-label="Category">
           ${CATEGORIES.map((c) => `
-            <button type="button" class="segmented-btn ${categoryFilter === c ? "is-active" : ""}" data-tl-cat="${c}">
+            <button type="button" class="segmented-btn ${store.timelineCategory === c ? "is-active" : ""}" data-tl-cat="${c}">
               ${esc(t(`timeline.filter_${c}`))}
             </button>
           `).join("")}
@@ -147,13 +145,15 @@ export function render(container) {
   container.querySelectorAll("[data-tl-win]").forEach((btn) => {
     btn.addEventListener("click", () => {
       store.timelineWindow = btn.dataset.tlWin;
+      syncUrlState();
       refreshData(true);
     });
   });
 
   container.querySelectorAll("[data-tl-cat]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      categoryFilter = btn.dataset.tlCat;
+      store.timelineCategory = btn.dataset.tlCat;
+      syncUrlState();
       render(container);
     });
   });

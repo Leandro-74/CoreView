@@ -3,10 +3,25 @@ import { renderSidebarShell, updateSidebarChrome } from "./components/sidebar.js
 import { showToast } from "./components/toast.js";
 import { esc } from "./format.js";
 import { getLang, t } from "./i18n.js";
-import { refreshData, schedulePoll, stopPolling, store, subscribe } from "./state.js";
+import {
+  refreshData,
+  routeHref,
+  schedulePoll,
+  setSelectedDevice,
+  stopPolling,
+  store,
+  subscribe
+} from "./state.js";
 import { renderAuthView } from "./views/auth.js";
 
 const VALID_ROUTES = new Set(["overview", "metrics", "timeline", "incidents", "rules", "settings"]);
+const VALID_METRICS_WIN = new Set(["15m", "1h", "6h", "24h", "7d"]);
+const VALID_TL_WIN = new Set(["24h", "7d", "30d", "all"]);
+const VALID_TL_CAT = new Set(["all", "contact", "system", "ingest", "maintenance"]);
+const VALID_INC_STATE = new Set(["all", "firing", "pending", "resolved"]);
+const VALID_INC_SCOPE = new Set(["all", "selected"]);
+const VALID_SETTINGS_TAB = new Set(["appearance", "collection", "notifications", "reports", "devices", "account"]);
+
 const appRoot = document.getElementById("app");
 
 let shellMounted = false;
@@ -43,16 +58,44 @@ async function loadViews() {
   return viewModules;
 }
 
-function parseRoute() {
+function applyHashState() {
   const raw = window.location.hash.replace(/^#\/?/, "").trim();
-  const [seg] = raw.split("/");
-  return VALID_ROUTES.has(seg) ? seg : "overview";
+  const qIdx = raw.indexOf("?");
+  const seg = (qIdx >= 0 ? raw.slice(0, qIdx) : raw).split("/")[0];
+  const params = new URLSearchParams(qIdx >= 0 ? raw.slice(qIdx + 1) : "");
+
+  store.route = VALID_ROUTES.has(seg) ? seg : "overview";
+
+  if (params.has("device")) {
+    const dev = params.get("device") || "";
+    if (dev !== store.selectedDeviceId) {
+      setSelectedDevice(dev);
+    }
+  }
+  if (store.route === "metrics") {
+    const win = params.get("win");
+    if (win && VALID_METRICS_WIN.has(win)) store.reportsWindow = win;
+  } else if (store.route === "timeline") {
+    const win = params.get("win");
+    const cat = params.get("cat");
+    if (win && VALID_TL_WIN.has(win)) store.timelineWindow = win;
+    if (cat && VALID_TL_CAT.has(cat)) store.timelineCategory = cat;
+  } else if (store.route === "incidents") {
+    const st = params.get("state");
+    const sc = params.get("scope");
+    if (st && VALID_INC_STATE.has(st)) store.incidentFilter = st;
+    if (sc && VALID_INC_SCOPE.has(sc)) store.incidentScope = sc;
+  } else if (store.route === "settings") {
+    const tab = params.get("tab");
+    if (tab && VALID_SETTINGS_TAB.has(tab)) store.settingsTab = tab;
+  }
 }
 
-function navigate(route) {
+function navigate(route, overrides = {}) {
   const target = VALID_ROUTES.has(route) ? route : "overview";
-  if (window.location.hash !== `#/${target}`) {
-    window.location.hash = `#/${target}`;
+  const nextHash = routeHref(target, overrides);
+  if (window.location.hash !== nextHash) {
+    window.location.hash = nextHash;
   } else {
     store.route = target;
     renderCurrentView(true);
@@ -80,7 +123,13 @@ async function handleLogout() {
   await bootstrap();
 }
 
+function syncSkipLinkText() {
+  const skip = document.getElementById("skip-link");
+  if (skip) skip.textContent = t("nav.skip");
+}
+
 function mountShell() {
+  syncSkipLinkText();
   renderSidebarShell(appRoot, {
     onNavigate: navigate,
     onAddDevice: openEnrollModal,
@@ -114,7 +163,7 @@ function renderCurrentView(routeChanged = false) {
 
 async function enterDashboard(user) {
   store.user = user;
-  store.route = parseRoute();
+  applyHashState();
   await loadViews();
   mountShell();
   renderCurrentView(true);
@@ -124,6 +173,7 @@ async function enterDashboard(user) {
 
 async function bootstrap() {
   document.documentElement.lang = getLang() === "pt-BR" ? "pt-BR" : "en";
+  syncSkipLinkText();
   stopPolling();
   shellMounted = false;
 
@@ -163,12 +213,12 @@ setUnauthorizedHandler(() => {
 
 window.addEventListener("hashchange", () => {
   if (!store.user) return;
-  const next = parseRoute();
-  if (next !== store.route) {
-    store.route = next;
-    renderCurrentView(true);
-    refreshData(true);
-  }
+  const prevRoute = store.route;
+  const prevTab = store.settingsTab;
+  applyHashState();
+  const changed = prevRoute !== store.route || prevTab !== store.settingsTab;
+  renderCurrentView(changed);
+  refreshData(true);
 });
 
 subscribe(() => {

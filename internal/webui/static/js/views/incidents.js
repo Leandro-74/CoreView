@@ -4,7 +4,7 @@ import { showToast } from "../components/toast.js";
 import { esc, formatDateTime, formatRelative } from "../format.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
-import { refreshData, setSelectedDevice, store } from "../state.js";
+import { refreshData, setSelectedDevice, store, syncUrlState } from "../state.js";
 
 const STATES = ["all", "firing", "pending", "resolved"];
 
@@ -91,6 +91,7 @@ export function render(container, { onNavigate }) {
   container.querySelectorAll("[data-inc-state]").forEach((btn) => {
     btn.addEventListener("click", () => {
       store.incidentFilter = btn.dataset.incState;
+      syncUrlState();
       refreshData(true);
     });
   });
@@ -98,6 +99,7 @@ export function render(container, { onNavigate }) {
   container.querySelectorAll("[data-inc-scope]").forEach((btn) => {
     btn.addEventListener("click", () => {
       store.incidentScope = btn.dataset.incScope;
+      syncUrlState();
       refreshData(true);
     });
   });
