@@ -21,18 +21,27 @@ type ServiceInstallOptions struct {
 	UserMode        bool
 }
 
+// windowsServiceArgs returns the argument list the service binary
+// is launched with. CreateService joins exepath+args itself (it
+// ignores Config.BinaryPathName), while UpdateConfig uses the full
+// BinaryPathName built below, so both must agree.
+func windowsServiceArgs(dataDir string, intervalSeconds int) []string {
+	args := []string{"run", "-data-dir", dataDir}
+	if intervalSeconds > 0 {
+		args = append(args, "-interval-seconds", fmt.Sprint(intervalSeconds))
+	}
+	return args
+}
+
 // windowsServiceBinaryPath builds the command line registered with
 // the Windows Service Control Manager. Shared (not Windows-tagged)
 // so the quoting logic is testable on any platform.
 func windowsServiceBinaryPath(exePath, dataDir string, intervalSeconds int) string {
-	parts := []string{
-		quoteWindowsArg(exePath),
-		"run",
-		"-data-dir",
-		quoteWindowsArg(dataDir),
-	}
-	if intervalSeconds > 0 {
-		parts = append(parts, "-interval-seconds", fmt.Sprint(intervalSeconds))
+	parts := []string{quoteWindowsArg(exePath)}
+	// "run" and "-data-dir" never need quoting; the flag values do
+	// when they contain spaces.
+	for _, a := range windowsServiceArgs(dataDir, intervalSeconds) {
+		parts = append(parts, quoteWindowsArg(a))
 	}
 	return strings.Join(parts, " ")
 }

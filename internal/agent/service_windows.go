@@ -82,7 +82,7 @@ func InstallService(ctx context.Context, opts ServiceInstallOptions) error {
 		if !isServiceNotExist(err) {
 			return fmt.Errorf("open existing service %s: %w", windowsServiceName, err)
 		}
-		s, err = m.CreateService(windowsServiceName, quoteWindowsArg(exePath), cfg)
+		s, err = m.CreateService(windowsServiceName, exePath, cfg, windowsServiceArgs(dataDir, opts.IntervalSeconds)...)
 		if err != nil {
 			return fmt.Errorf("create service %s: %w", windowsServiceName, err)
 		}

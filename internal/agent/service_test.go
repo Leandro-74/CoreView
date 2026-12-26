@@ -25,6 +25,23 @@ func TestWindowsServiceBinaryPath(t *testing.T) {
 	}
 }
 
+func TestWindowsServiceArgs(t *testing.T) {
+	got := windowsServiceArgs(`C:\ProgramData\CoreView\Agent`, 0)
+	want := []string{"run", "-data-dir", `C:\ProgramData\CoreView\Agent`}
+	if len(got) != len(want) {
+		t.Fatalf("args = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("args[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+	got = windowsServiceArgs(`C:\Data`, 30)
+	if len(got) != 5 || got[3] != "-interval-seconds" || got[4] != "30" {
+		t.Fatalf("args with interval = %v", got)
+	}
+}
+
 func TestRequireEnrolled(t *testing.T) {
 	dir := t.TempDir()
 	if err := requireEnrolled(dir); err == nil {
