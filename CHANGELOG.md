@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dashboard polling unified with `report_interval_seconds`, semantic
   link navigation with URL query state, accessibility and `Intl`
   formatting pass, and backend handoff documentation in `docs/GUI_CHANGES.md` (#16).
+- Official CoreView logo registered in `assets/logo.jpeg`, shown in
+  both READMEs and used as the web dashboard favicon (#26).
 - Release packaging: per-platform release archives (linux/amd64,
   linux/arm64, windows/amd64) for server+agent built by
   `scripts/release.sh` with SHA-256 checksums and optional detached

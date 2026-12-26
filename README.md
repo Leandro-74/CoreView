@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.jpeg" width="160" alt="CoreView logo">
+</p>
+
 <h1 align="center">CoreView</h1>
 
 <p align="center">
