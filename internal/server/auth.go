@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
@@ -27,7 +28,7 @@ const (
 	sessionCookieName  = "coreview_session"
 	sessionAbsoluteTTL = 7 * 24 * time.Hour
 	sessionIdleTTL     = 24 * time.Hour
-	minPasswordChars   = 15
+	minPasswordChars   = 8
 	maxPasswordChars   = 256
 	loginIPLimit       = 10 // per minute
 	loginUserLimit     = 5  // per minute
@@ -101,7 +102,23 @@ func verifyPassword(password, encoded string) bool {
 
 func validPassword(pw string) bool {
 	n := utf8.RuneCountInString(pw)
-	return n >= minPasswordChars && n <= maxPasswordChars
+	if n < minPasswordChars || n > maxPasswordChars {
+		return false
+	}
+	var hasUpper, hasLower, hasDigit, hasSpecial bool
+	for _, r := range pw {
+		switch {
+		case unicode.IsUpper(r):
+			hasUpper = true
+		case unicode.IsLower(r):
+			hasLower = true
+		case unicode.IsDigit(r):
+			hasDigit = true
+		case unicode.IsPunct(r) || unicode.IsSymbol(r):
+			hasSpecial = true
+		}
+	}
+	return hasUpper && hasLower && hasDigit && hasSpecial
 }
 
 func sessionTokenHash(token string) string {

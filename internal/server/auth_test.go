@@ -67,7 +67,7 @@ func TestAuthSetupLoginMeLogout(t *testing.T) {
 	resp.Body.Close()
 
 	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"Operator","password":"password-long-enough-1"}`), nil, nil)
+		[]byte(`{"username":"Operator","password":"CoreView-Pass1!"}`), nil, nil)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("setup = %d, want 201", resp.StatusCode)
 	}
@@ -79,7 +79,7 @@ func TestAuthSetupLoginMeLogout(t *testing.T) {
 
 	user, err := st.GetUserByUsername("operator")
 	if err != nil || !strings.HasPrefix(user.PasswordHash, "$argon2id$") ||
-		strings.Contains(user.PasswordHash, "password-long") {
+		strings.Contains(user.PasswordHash, "CoreView-Pass") {
 		t.Fatalf("stored hash = %+v, %v", user, err)
 	}
 
@@ -94,7 +94,7 @@ func TestAuthSetupLoginMeLogout(t *testing.T) {
 	}
 
 	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"other","password":"password-long-enough-2"}`), nil, nil)
+		[]byte(`{"username":"other","password":"CoreView-Pass2!"}`), nil, nil)
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("second setup = %d, want 409", resp.StatusCode)
 	}
@@ -129,7 +129,7 @@ func TestAuthLoginGenericErrorsAndThrottling(t *testing.T) {
 	now := time.Now().UTC()
 	_, ts, _ := setupWithClock(t, func() time.Time { return now })
 	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"victim","password":"password-long-enough-1"}`), nil, nil)
+		[]byte(`{"username":"victim","password":"CoreView-Pass1!"}`), nil, nil)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("setup = %d", resp.StatusCode)
@@ -154,7 +154,7 @@ func TestAuthLoginGenericErrorsAndThrottling(t *testing.T) {
 		r := login("victim", "wrong-password-value")
 		r.Body.Close()
 	}
-	r := login("victim", "password-long-enough-1")
+	r := login("victim", "CoreView-Pass1!")
 	body := readClose(t, r)
 	if r.StatusCode != http.StatusTooManyRequests || !strings.Contains(body, "rate limited") {
 		t.Fatalf("throttled login status=%d body=%q, want 429", r.StatusCode, body)
@@ -165,7 +165,7 @@ func TestAuthSessionExpiryIdleAndAbsolute(t *testing.T) {
 	now := time.Now().UTC()
 	_, ts, _ := setupWithClock(t, func() time.Time { return now })
 	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"password-long-enough-1"}`), nil, nil)
+		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
 	cookie := sessionCookie(t, resp)
 	resp.Body.Close()
 
@@ -182,7 +182,7 @@ func TestAuthSessionExpiryIdleAndAbsolute(t *testing.T) {
 	// Fresh login, then keep it alive past idle with 12 h touches
 	// until the 7-day absolute expiry cuts it.
 	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/login",
-		[]byte(`{"username":"operator","password":"password-long-enough-1"}`), nil, nil)
+		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
 	cookie = sessionCookie(t, resp)
 	resp.Body.Close()
 	for i := 0; i < 13; i++ {
@@ -201,7 +201,7 @@ func TestAuthPasswordRotationAndCSRF(t *testing.T) {
 	now := time.Now().UTC()
 	_, ts, st := setupWithClock(t, func() time.Time { return now })
 	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"password-long-enough-1"}`), nil, nil)
+		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
 	cookieA := sessionCookie(t, resp)
 	resp.Body.Close()
 
@@ -230,8 +230,8 @@ func TestAuthPasswordRotationAndCSRF(t *testing.T) {
 	// credential check, even with the correct current password.
 	{
 		body, _ := json.Marshal(map[string]string{
-			"current_password": "password-long-enough-1",
-			"new_password":     "password-long-enough-2"})
+			"current_password": "CoreView-Pass1!",
+			"new_password":     "CoreView-Pass2!"})
 		resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/password", body,
 			[]*http.Cookie{cookieA}, nil)
 		if resp.StatusCode != http.StatusForbidden {
@@ -246,12 +246,12 @@ func TestAuthPasswordRotationAndCSRF(t *testing.T) {
 		return authDo(t, ts, http.MethodPost, "/api/v1/auth/password", body,
 			[]*http.Cookie{cookieA}, map[string]string{"X-CoreView-Request": "1"})
 	}
-	resp = change("wrong-current-value", "password-long-enough-2")
+	resp = change("wrong-current-value", "CoreView-Pass2!")
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("password change wrong current = %d, want 401", resp.StatusCode)
 	}
 	resp.Body.Close()
-	resp = change("password-long-enough-1", "password-long-enough-2")
+	resp = change("CoreView-Pass1!", "CoreView-Pass2!")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("password change = %d", resp.StatusCode)
 	}
@@ -276,7 +276,7 @@ func TestAuthAgentsUnaffected(t *testing.T) {
 	now := time.Now().UTC()
 	_, ts, _ := setupWithClock(t, func() time.Time { return now })
 	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"password-long-enough-1"}`), nil, nil)
+		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
 	resp.Body.Close()
 
 	deviceID, priv, _ := enrollAgent(t, ts, createCode(t, ts), "agentdev")
@@ -308,7 +308,7 @@ func TestAuthStatus(t *testing.T) {
 	}
 
 	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"password-long-enough-1"}`), nil, nil)
+		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("setup = %d, want 201", resp.StatusCode)
 	}
@@ -324,6 +324,29 @@ func TestAuthStatus(t *testing.T) {
 		_ = json.Unmarshal([]byte(readClose(t, resp)), &after)
 		if after["setup_required"] {
 			t.Fatalf("setup_required after setup = %+v, want false", after)
+		}
+	}
+}
+
+func TestPasswordPolicy(t *testing.T) {
+	tooLong := "Aa1!" + strings.Repeat("a", 253)
+	cases := []struct {
+		pw   string
+		want bool
+	}{
+		{"Aa1!567", false},        // 7 chars
+		{"Aa1!5678", true},        // exact 8 chars with all classes
+		{"aa1!5678", false},       // missing uppercase
+		{"AA1!5678", false},       // missing lowercase
+		{"Aa!bcdef", false},       // missing digit
+		{"Aa1bcdef", false},       // missing special char
+		{"CoreView1+", true},      // symbol char (+)
+		{"Árvore1!", true},        // unicode uppercase
+		{tooLong, false},          // > 256 runes
+	}
+	for _, tc := range cases {
+		if got := validPassword(tc.pw); got != tc.want {
+			t.Errorf("validPassword(%q) = %v, want %v", tc.pw, got, tc.want)
 		}
 	}
 }
