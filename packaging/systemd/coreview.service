@@ -1,0 +1,22 @@
+[Unit]
+Description=CoreView Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=coreview
+Group=coreview
+EnvironmentFile=/etc/coreview/server.env
+ExecStart=/usr/local/bin/coreview serve -listen 127.0.0.1:8080 -data-dir /var/lib/coreview
+Restart=on-failure
+RestartSec=2
+ProtectSystem=strict
+ReadWritePaths=/var/lib/coreview
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

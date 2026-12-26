@@ -1,0 +1,27 @@
+# CoreView server via Docker Compose (server only — the agent runs
+# on monitored hosts, never in a container).
+#
+#   cp server.env.example server.env   # set a real COREVIEW_ADMIN_TOKEN
+#   docker compose up -d
+#
+# The host port binds to loopback only: put a TLS reverse proxy in
+# front for LAN/WAN access. COREVIEW_ALLOW_PLAINTEXT_HTTP=1 below
+# covers the container-internal hop only.
+services:
+  server:
+    image: ghcr.io/leandro-74/coreview-server:latest
+    build:
+      context: ../..
+      dockerfile: packaging/docker/Dockerfile
+    env_file:
+      - ./server.env
+    environment:
+      COREVIEW_ALLOW_PLAINTEXT_HTTP: "1"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - coreview-data:/data
+    restart: unless-stopped
+
+volumes:
+  coreview-data:

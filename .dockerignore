@@ -1,0 +1,11 @@
+.git
+dist
+bin
+data
+*.db
+*.db-shm
+*.db-wal
+*.log
+.env
+.env.*
+!.env.example
