@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,14 +33,17 @@ func (s *Store) Backup(dest string) error {
 	if _, err := s.db.Exec("VACUUM INTO " + literal); err != nil {
 		return fmt.Errorf("vacuum into: %w", err)
 	}
+	if err := os.Chmod(dest, 0o600); err != nil {
+		return err
+	}
 	return nil
 }
 
 // RestoreFile validates src as a CoreView SQLite database
 // (integrity check + expected tables), then atomically replaces
 // dest with a copy. Any stale WAL/SHM sidecars of dest are removed
-// first so they cannot pair with the restored file. The server
-// must be stopped while restoring.
+// only after the rename succeeds so a failed rename never orphans
+// uncheckpointed WAL transactions. The server must be stopped while restoring.
 func RestoreFile(src, dest string) error {
 	if src == "" || dest == "" {
 		return errors.New("restore source and destination are required")
@@ -67,20 +71,36 @@ func RestoreFile(src, dest string) error {
 	if err := copyFileSync(src, tmp); err != nil {
 		return err
 	}
+	if err := os.Rename(tmp, dest); err != nil {
+		return err
+	}
 	for _, suffix := range []string{"-wal", "-shm"} {
 		if err := os.Remove(dest + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-	}
-	if err := os.Rename(tmp, dest); err != nil {
-		return err
 	}
 	syncDir(dir)
 	return nil
 }
 
 func validateCoreViewDB(path string) error {
-	db, err := sql.Open("sqlite", "file:"+path)
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("backup %s is not a regular file", path)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	slash := filepath.ToSlash(abs)
+	if !strings.HasPrefix(slash, "/") {
+		slash = "/" + slash
+	}
+	dsn := (&url.URL{Scheme: "file", Path: slash, RawQuery: "mode=ro&immutable=1"}).String()
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return err
 	}

@@ -24,6 +24,7 @@ import (
 
 	"coreview/internal/agent"
 	"coreview/internal/collector"
+	"coreview/internal/protocol"
 )
 
 var version = "dev"
@@ -65,11 +66,14 @@ func defaultDataDir() string {
 func enroll(args []string) error {
 	fs := flag.NewFlagSet("enroll", flag.ExitOnError)
 	serverURL := fs.String("server", "", "server base URL, e.g. http://127.0.0.1:8080")
-	code := fs.String("code", os.Getenv("COREVIEW_ENROLL_CODE"), "one-time pairing code (or env COREVIEW_ENROLL_CODE)")
+	code := fs.String("code", "", "one-time pairing code (or env COREVIEW_ENROLL_CODE)")
 	name := fs.String("name", "", "device name (default: hostname)")
 	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory (key, device info, spool)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *code == "" {
+		*code = os.Getenv("COREVIEW_ENROLL_CODE")
 	}
 	if *serverURL == "" {
 		return errors.New("-server is required")
@@ -102,6 +106,11 @@ func runAgent(args []string) error {
 	interval := fs.Int("interval-seconds", 0, "pin local interval; 0 = follow server setting (default 1s)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *interval != 0 {
+		if err := protocol.ValidateSettings(protocol.Settings{ReportIntervalSeconds: *interval}); err != nil {
+			return err
+		}
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	client := agent.NewClient(*serverURL)

@@ -14,10 +14,12 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -170,21 +172,40 @@ func serve(args []string) error {
 		Addr:              *listen,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    32 * 1024,
 	}
 
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		return err
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	go runRetentionLoop(ctx, st, logger)
-	go runFleetOutageLoop(ctx, st, logger, bootTime)
-	go runAlertLoop(ctx, srv, logger)
+
+	var wg sync.WaitGroup
+	startBG := func(fn func()) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			fn()
+		}()
+	}
+	startBG(func() { runRetentionLoop(ctx, st, logger) })
+	startBG(func() { runFleetOutageLoop(ctx, st, logger, bootTime) })
+	startBG(func() { runAlertLoop(ctx, srv, logger) })
 	if len(channels) > 0 {
 		dispatcher := &notify.Dispatcher{Store: st, Channels: channels, Logger: logger}
-		go dispatcher.Run(ctx, 15*time.Second)
+		startBG(func() { dispatcher.Run(ctx, 15*time.Second) })
 	}
-	go scheduler.Run(ctx)
+	startBG(func() { scheduler.Run(ctx) })
+
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -195,13 +216,16 @@ func serve(args []string) error {
 	if tlsConfigured {
 		mode = "tls"
 	}
-	logger.Info("coreview serving", "listen", *listen, "mode", mode, "version", version, "notify_channels", registry.Types(), "deadman_configured", deadmanURL != "")
+	logger.Info("coreview serving", "listen", ln.Addr().String(), "mode", mode, "version", version, "notify_channels", registry.Types(), "deadman_configured", deadmanURL != "")
 	var serveErr error
 	if tlsConfigured {
-		serveErr = httpServer.ListenAndServeTLS(*tlsCert, *tlsKey)
+		serveErr = httpServer.ServeTLS(ln, *tlsCert, *tlsKey)
 	} else {
-		serveErr = httpServer.ListenAndServe()
+		serveErr = httpServer.Serve(ln)
 	}
+	stop()
+	<-shutdownDone
+	wg.Wait()
 	if errors.Is(serveErr, http.ErrServerClosed) {
 		return nil
 	}

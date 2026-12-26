@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -64,5 +65,26 @@ func TestRestoreRejectsNonDatabase(t *testing.T) {
 	}
 	if err := RestoreFile(bad, filepath.Join(dir, "out.db")); err == nil {
 		t.Fatal("restore of non-database accepted")
+	}
+	missing := filepath.Join(dir, "does-not-exist.db")
+	if err := RestoreFile(missing, filepath.Join(dir, "out.db")); err == nil {
+		t.Fatal("restore of missing backup accepted")
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("validate created stray file at missing path: err=%v", err)
+	}
+	if runtime.GOOS != "windows" {
+		s := openPath(t, filepath.Join(dir, "perm.db"))
+		bak := filepath.Join(dir, "perm-bak.db")
+		if err := s.Backup(bak); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(bak)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("backup mode = %o, want 0600", info.Mode().Perm())
+		}
 	}
 }
