@@ -2,7 +2,8 @@
 
 ## Current state
 
-Base implementation exists and is verified on Arch Linux: a Go server
+Base implementation exists and is verified on Arch Linux and (runtime
+test, 2026-12-26) on the maintainer's Windows notebook: a Go server
 API (enrollment, signed ingest, settings, revocation) with an embedded
 web dashboard GUI (`internal/webui/`, #4) and a Linux/Windows agent.
 Decisions D1–D4 are accepted in `docs/adr/` (ADR-0001 transport,
@@ -68,7 +69,7 @@ pushed). The current system for this session is Arch Linux.
 | Arch Linux | `f93c303` (2026-12-26) | `go vet ./...`, `go test -race -count=1 ./...` (all packages), `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `node --check` on all WebUI JS modules, static UI detector scan, live browser verification on `127.0.0.1:18080` (setup + settings 8-char password rules, Add Device & New Rule inside+backdrop clicks, 0 console errors, 0 HTTP 5xx), and `coreview-agent` loopback enroll + 1 s ingest run | All Go checks (`vet`, `test -race -count=1`, Windows cross-vet and cross-build), JS syntax checks, detector scan, browser checks, and loopback smoke run pass |
 | Arch Linux | dashboard review fixes (#17, #18, #19) (2026-12-25) | `go vet ./...`, `go test -count=1 ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `node --check`, i18n parity check, QR raster + `zbarimg` decode, loopback smoke | All Go/JS/QR/smoke checks pass |
 | Arch Linux | base + P0–P10 (#1–#16) (2026-12-25) | `go vet ./...`, `go test -count=1 ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, live browser verification with `coreview-agent` at 1 s cadence | Pass |
-| Windows | — | amd64 cross-compile and cross-vet of both binaries (`GOOS=windows GOARCH=amd64 CGO_ENABLED=0`) | Cross-compiles cleanly; runtime execution on Windows unverified (notebook SSH pending) |
+| Windows (maintainer notebook, amd64) | #20–#24 code on `main` (2026-12-26) | Loopback runtime test over SSH: server healthz, dashboard 200 + CSP, `/js/` 404, enrollment, two agent runs at 1 s cadence (device_seen + agent_restarted timeline events), newest-first reports, collector metrics present (cpu/memory/disk/network rx+tx/load; battery absent on this host), backup + restore into a fresh data dir serving the restored device; test directory removed afterwards | Pass — first runtime verification of both server and agent binaries on Windows (#2) |
 | Linux ARM64 VPS (Ubuntu 24.04, Tailscale SSH) | base implementation | ARM64 server + agent smoke test on loopback | Base smoke test passes on aarch64 |
 
 Test-device probe (2026-12-24, from the Arch Linux development machine):
@@ -77,23 +78,24 @@ Tailscale) appear online in Tailscale. SSH to the Linux ARM64 VPS works
 with the maintainer-local SSH key from this machine (host/user/key stay
 in local configuration only — see `AGENTS.md`). That VPS runs Ubuntu
 24.04 LTS on aarch64 (4 cores, 23 GiB RAM). SSH to the Windows notebook
-timed out during the banner exchange; its SSH service/firewall setup is
-pending before it can be used for runtime integration tests.
+initially timed out during the banner exchange; the maintainer enabled
+SSH access and reachability was re-verified on 2026-12-26 (see the
+Windows Verification row).
 
 ## Work in progress
 
 - P0 (#1, #5), P1 (#6), P2 (#7), P3 (#8), P6 (#10), P7 (#11), P8 (#12),
-  P9 (#13), P10 (#4, #16), GUI review (#17–#19), and full-project review
-  plus password policy update (#20–#24) are complete on `main`.
+  P9 (#13), P10 (#4, #16), GUI review (#17–#19), full-project review
+  plus password policy update (#20–#24), and Windows runtime
+  verification (#2) are complete on `main`.
 - Research synthesis and external cross-checks remain recorded in
   `docs/RESEARCH.md`.
 
 ## Next steps
 
 - Work the remaining roadmap parts (see `docs/ROADMAP.md` for
-  dependencies and file ownership): agent service install #9 and
-  Windows verification #2; release packaging #14; Android #15 as a
-  later phase.
+  dependencies and file ownership): agent service install #9;
+  release packaging #14; Android #15 as a later phase.
 - Run the prototype spikes listed in `docs/RESEARCH.md` before fixing
   exact numbers (timers, thresholds, footprint), as called out in the
   accepted ADRs and the #6 contract defaults.
@@ -104,6 +106,6 @@ pending before it can be used for runtime integration tests.
 
 ## Blockers
 
-- Windows notebook SSH service/firewall check pending (the SSH banner
-  timed out despite the device being online in Tailscale).
-- Windows runtime execution has no verification record yet.
+- None currently. (Windows notebook SSH access was enabled by the
+  maintainer and runtime verification completed 2026-12-26; see the
+  Verification table.)
