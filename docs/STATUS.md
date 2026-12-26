@@ -19,7 +19,10 @@ rules engine, incident store, and notification outbox are implemented
 and an external dead-man switch are implemented (#12). Dashboard
 authentication (Argon2id accounts + server-side sessions; bearer kept
 for API/scripts) is implemented (#13), with `GET /api/v1/auth/status`
-and the embedded web dashboard GUI covering G1–G4 implemented (#4). The
+and the embedded web dashboard GUI covering G1–G4 implemented (#4) and
+refined for neutral achromatic surfaces, unified `report_interval_seconds`
+polling, accessibility, and backend handoff documentation in
+`docs/GUI_CHANGES.md` (#16). The
 project is licensed under Apache-2.0. macOS and iOS are out of scope
 (maintainer decision); Android is a later phase. The project is
 published at https://github.com/Leandro-74/CoreView (public, `main`
@@ -29,7 +32,7 @@ pushed). The current system for this session is Arch Linux.
 
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
-| Arch Linux | base implementation; P0/P1 docs sessions, P2 retention (#7), P3 state/events (#8), P6 alerts (#10), P7 notify (#11), P8 reports (#12), P9 auth (#13), P10 web dashboard GUI (#4) (2026-12-25) | `go vet ./...`, `go test ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, plus live end-to-end browser verification on `127.0.0.1:18080` with real `coreview-agent` enrolled via the GUI QR modal | All Go tests, vet, and Windows cross-compile pass; live browser verification confirmed first-run setup, QR enrollment, live metrics/SVG charts, timeline, alert rules CRUD/toggle, incidents inbox, settings persistence (interval, scheduled reports), light/dark themes, custom accent colors, EN/pt-BR switch, and mobile `390x844` drawer layout with zero console/network errors |
+| Arch Linux | base implementation; P0/P1 docs sessions, P2 retention (#7), P3 state/events (#8), P6 alerts (#10), P7 notify (#11), P8 reports (#12), P9 auth (#13), P10 web dashboard GUI (#4, #16) (2026-12-25) | `go vet ./...`, `go test -count=1 ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, static UI detector scan, plus live end-to-end browser verification on `127.0.0.1:18080` with real `coreview-agent` at 1 s cadence | All Go tests, vet, Windows cross-compile, and detector checks pass; live browser verification confirmed pure neutral surfaces in light/dark themes, 1 s unified polling (19 consecutive ticks with 0 HTTP 429s), single interval selector, semantic links and URL state restore, skip link, PT-BR `Intl.NumberFormat` decimals, and mobile `390x844` drawer toggle with zero console/network errors |
 | Windows | — | amd64 cross-compile of both binaries | Unverified at runtime (notebook SSH pending, below) |
 | Linux ARM64 VPS (Ubuntu 24.04, Tailscale SSH) | base implementation | ARM64 server + agent smoke test on loopback: health check, enrollment, 4 reports at 1 s stored with metrics; test directory removed afterwards | Base smoke test passes on aarch64 |
 
@@ -88,7 +91,11 @@ setup is pending before it can be used for integration tests.
   covering light/dark/system themes, customizable accent colors,
   EN/pt-BR locale, sidebar device selector with status dots, fleet and
   device overview, interactive SVG metric charts, timeline, incident
-  inbox, alert rules CRUD, QR device enrollment, and settings (#4).
+  inbox, alert rules CRUD, QR device enrollment, and settings (#4);
+  refined with pure neutral gray surfaces, unified
+  `report_interval_seconds` dashboard cadence, web guidelines
+  accessibility/performance pass, and backend handoff log in
+  `docs/GUI_CHANGES.md` (#16).
   Research synthesis and external cross-checks remain recorded in
   `docs/RESEARCH.md`.
 
