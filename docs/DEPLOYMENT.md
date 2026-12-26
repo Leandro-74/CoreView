@@ -1,0 +1,124 @@
+# Deployment
+
+Ways to run the CoreView server and agent from release artifacts
+(archives for linux/amd64, linux/arm64, and windows/amd64, built by
+`scripts/release.sh`). The agent always runs on the monitored host
+itself — never in a container.
+
+## Verify downloads
+
+Every release ships `SHA256SUMS` next to the archives:
+
+```bash
+sha256sum -c SHA256SUMS          # Linux/macOS
+Get-FileHash coreview-*.tar.gz   # Windows (compare manually)
+```
+
+Releases signed by the maintainer also include an armored detached
+GPG signature, `SHA256SUMS.asc`. Verify it with the maintainer's
+public key (fingerprint pinned in the release notes) before trusting
+the checksums:
+
+```bash
+gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
+Windows binaries are not Authenticode-signed: SmartScreen may warn
+on first run. Download only from the official GitHub release and
+verify the checksums above; that trade-off stands until OS-specific
+signing is worth its cost.
+
+There is **no auto-update** by design: take a backup (below), swap
+the binaries, and restart the service manually. A compromised
+update channel must never become a fleet-wide code-execution path.
+
+## Server on Linux (systemd, recommended)
+
+The server listens on loopback by default. Put a TLS reverse proxy
+(Caddy, nginx, …) in front for LAN/WAN access, or bind explicitly
+with `-listen` (plaintext off-loopback requires TLS certificates or
+`COREVIEW_ALLOW_PLAINTEXT_HTTP=1`).
+
+```bash
+tar xzf coreview-vX.Y.Z-linux-amd64.tar.gz
+cd coreview-vX.Y.Z-linux-amd64
+sha256sum -c ../SHA256SUMS   # verify BEFORE extracting in real use
+
+id coreview >/dev/null 2>&1 || sudo useradd --system \
+  --home /var/lib/coreview coreview
+sudo install -m 0755 -d /var/lib/coreview /etc/coreview
+sudo install -m 0755 coreview coreview-agent /usr/local/bin/
+sudo install -m 0644 coreview.service /etc/systemd/system/
+sudo install -m 0600 server.env.example /etc/coreview/server.env
+sudoedit /etc/coreview/server.env   # set COREVIEW_ADMIN_TOKEN (openssl rand -hex 32)
+sudo systemctl daemon-reload
+sudo systemctl enable --now coreview
+sudo journalctl -u coreview -f
+```
+
+Then open `http://127.0.0.1:8080` locally or through an SSH tunnel
+for first-run account setup. Behind a TLS proxy set
+`COREVIEW_COOKIE_SECURE=1` (or trusted forwarded-proto handling) in
+`server.env` so dashboard session cookies carry the `Secure` flag.
+
+## Server via Docker Compose (convenience)
+
+Server-only; agents still run on the monitored hosts.
+
+```bash
+cd packaging/docker
+cp server.env.example server.env   # set a real COREVIEW_ADMIN_TOKEN
+docker compose up -d
+```
+
+The compose file binds the host port to loopback
+(`127.0.0.1:8080`), keeps the SQLite database in the
+`coreview-data` volume (`/data` in the container), and sets
+`COREVIEW_ALLOW_PLAINTEXT_HTTP=1` only for the container-internal
+hop. Published images: `ghcr.io/leandro-74/coreview-server`.
+
+## Server on Windows
+
+Run `coreview.exe serve` directly (foreground, or wrap it with the
+Task Scheduler). There is no packaged Windows service for the
+server yet; the loopback/TLS rules above apply unchanged.
+
+## Agent install (Linux and Windows)
+
+Enroll once with a one-time code from the dashboard, pointing at
+the data directory the service will use, then install the service
+(see the agent options in `README.md`):
+
+```bash
+# Linux (system service; add --user for a per-user unit)
+COREVIEW_ENROLL_CODE='<code>' ./coreview-agent enroll \
+  -server http://<server>:8080 -data-dir /var/lib/coreview-agent
+sudo ./coreview-agent service install -data-dir /var/lib/coreview-agent
+```
+
+```powershell
+# Windows (elevated prompt)
+$env:COREVIEW_ENROLL_CODE = '<code>'
+.\coreview-agent.exe enroll -server http://<server>:8080 `
+  -data-dir C:\ProgramData\CoreView\Agent
+.\coreview-agent.exe service install -data-dir C:\ProgramData\CoreView\Agent
+```
+
+The agent initiates outbound connections only; no inbound ports are
+needed on monitored hosts.
+
+## Backup before upgrading
+
+```bash
+./coreview backup -data-dir /var/lib/coreview -out backup-$(date +%F).db
+# stop the server, swap binaries from the new release, restart
+# restore into a fresh data dir with: ./coreview restore -in <file> -data-dir <dir>
+```
+
+## Data locations
+
+| Component | Default location |
+| --- | --- |
+| Server database | server `-data-dir` (systemd: `/var/lib/coreview`; Docker: the `coreview-data` volume at `/data`) |
+| Server env/secrets | `/etc/coreview/server.env` (systemd), Docker `server.env` |
+| Agent state (key, spool) | Linux service: `/var/lib/coreview-agent`; Windows service: `C:\ProgramData\CoreView\Agent`; interactive (`run` without service): the OS user-config directory (`os.UserConfigDir()`, e.g. `~/.config/coreview-agent` on Linux), overridable with `-data-dir`/`COREVIEW_AGENT_DATA_DIR` |

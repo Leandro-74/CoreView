@@ -37,11 +37,40 @@ Ainda planejados:
 
 ## Requisitos
 
-- Go 1.27 ou superior para compilar a partir do código.
+- Go 1.27 ou superior apenas para compilar a partir do código (arquivos de release não exigem toolchain).
 - Linux ou Windows para o servidor e o agente. macOS e iOS não são suportados.
 - Uma máquina servidora ou VPS para hospedar o CoreView. Os agentes precisam alcançar o servidor, por exemplo pela LAN ou por uma VPN como o Tailscale.
 
 ## Instalação
+
+### A partir de um arquivo de release (recomendado no Linux)
+
+Baixe o arquivo para o seu sistema/arquitetura mais o `SHA256SUMS` do
+[release mais recente](https://github.com/Leandro-74/CoreView/releases),
+verifique e descompacte:
+
+```bash
+sha256sum -c SHA256SUMS
+tar xzf coreview-vX.Y.Z-linux-amd64.tar.gz
+cd coreview-vX.Y.Z-linux-amd64
+./coreview version        # conferência rápida: imprime a versão do release
+```
+
+Instale o servidor como serviço systemd (o arquivo traz a unidade e um exemplo de env):
+
+```bash
+id coreview >/dev/null 2>&1 || sudo useradd --system --home /var/lib/coreview coreview
+sudo install -m 0755 -d /var/lib/coreview /etc/coreview
+sudo install -m 0755 coreview coreview-agent /usr/local/bin/
+sudo install -m 0644 coreview.service /etc/systemd/system/
+sudo install -m 0600 server.env.example /etc/coreview/server.env
+sudoedit /etc/coreview/server.env   # defina COREVIEW_ADMIN_TOKEN
+sudo systemctl daemon-reload && sudo systemctl enable --now coreview
+```
+
+Depois abra `http://127.0.0.1:8080` localmente ou via túnel SSH para a configuração inicial. Em cada dispositivo, inscreva o agente e instale o serviço dele (veja [Opções](#opções)); no Windows, baixe o arquivo windows/amd64, verifique os checksums, inscreva e rode `coreview-agent.exe service install` em prompt elevado. Deployment via Docker Compose, TLS, atualizações e verificação de assinatura: veja [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+### A partir do código-fonte
 
 Clone o repositório e compile os dois binários:
 

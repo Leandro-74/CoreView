@@ -37,11 +37,47 @@ Still planned:
 
 ## Requirements
 
-- Go 1.27 or higher to build from source.
+- Go 1.27 or higher, only to build from source (release archives need no toolchain).
 - Linux or Windows for the server and the agent. macOS and iOS are not supported.
 - A server machine or VPS to host CoreView. The server must be reachable from the agents, for example on the LAN or through a VPN such as Tailscale.
 
 ## Installation
+
+### From a release archive (recommended on Linux)
+
+Download the archive for your OS/architecture plus `SHA256SUMS` from
+the [latest release](https://github.com/Leandro-74/CoreView/releases),
+verify, and unpack:
+
+```bash
+sha256sum -c SHA256SUMS
+tar xzf coreview-vX.Y.Z-linux-amd64.tar.gz
+cd coreview-vX.Y.Z-linux-amd64
+./coreview version        # sanity check: prints the release version
+```
+
+Install the server as a systemd service (the archive bundles the
+unit and an env example):
+
+```bash
+id coreview >/dev/null 2>&1 || sudo useradd --system --home /var/lib/coreview coreview
+sudo install -m 0755 -d /var/lib/coreview /etc/coreview
+sudo install -m 0755 coreview coreview-agent /usr/local/bin/
+sudo install -m 0644 coreview.service /etc/systemd/system/
+sudo install -m 0600 server.env.example /etc/coreview/server.env
+sudoedit /etc/coreview/server.env   # set COREVIEW_ADMIN_TOKEN
+sudo systemctl daemon-reload && sudo systemctl enable --now coreview
+```
+
+Then open `http://127.0.0.1:8080` locally or via an SSH tunnel for
+first-run setup. On each device, enroll the agent and install its
+service (see [Options](#options)); on Windows, download the
+windows/amd64 archive, verify checksums, enroll, and run
+`coreview-agent.exe service install` from an elevated prompt.
+Docker Compose deployment, TLS, upgrades, and signature
+verification: see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+### From source
 
 Clone the repository, then build both binaries:
 

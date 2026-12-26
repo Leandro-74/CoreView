@@ -38,6 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dashboard polling unified with `report_interval_seconds`, semantic
   link navigation with URL query state, accessibility and `Intl`
   formatting pass, and backend handoff documentation in `docs/GUI_CHANGES.md` (#16).
+- Release packaging: per-platform release archives (linux/amd64,
+  linux/arm64, windows/amd64) for server+agent built by
+  `scripts/release.sh` with SHA-256 checksums and optional detached
+  GPG signatures, a sandboxed systemd unit + env example for the
+  server, a server-only Docker image and Compose file, CI checks,
+  and install/deployment documentation (`docs/DEPLOYMENT.md`) (#14).
 - Agent service install: `coreview-agent service install|uninstall|status`
   registers the agent as a systemd service on Linux (system unit by
   default, `-user` for a per-user unit, sandboxed with
