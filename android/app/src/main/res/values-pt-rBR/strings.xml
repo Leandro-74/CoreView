@@ -4,4 +4,145 @@
     <string name="fgs_channel_desc">Modo de envio persistente opcional quando ativado pelo usuário</string>
     <string name="fgs_notification_title">Monitoramento CoreView ativo</string>
     <string name="fgs_notification_text">Enviando relatórios periódicos de saúde do dispositivo</string>
+
+    <string name="nav_fleet">Frota</string>
+    <string name="nav_incidents">Incidentes</string>
+    <string name="nav_device">Dispositivo</string>
+    <string name="nav_prefs">Prefs</string>
+    <string name="action_back">Voltar</string>
+    <string name="action_refresh">Atualizar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_back_to_sign_in">Voltar ao login</string>
+
+    <string name="login_subtitle">Entre com uma sessão viewer somente leitura. Configurações administrativas permanecem exclusivas do painel web.</string>
+    <string name="label_server_url">URL do servidor</string>
+    <string name="hint_server_url">https://coreview.example.com</string>
+    <string name="label_allow_http">Permitir HTTP sem TLS em LAN confiável</string>
+    <string name="label_username">Usuário</string>
+    <string name="label_password">Senha</string>
+    <string name="action_signing_in">Entrando…</string>
+    <string name="action_sign_in_viewer">Entrar (somente leitura)</string>
+    <string name="action_configure_phone_only">Configurar apenas este celular</string>
+
+    <string name="fleet_title">Visão Geral da Frota</string>
+    <string name="fleet_cadence">Somente leitura · intervalo %1$ds</string>
+    <string name="stat_total">Total</string>
+    <string name="stat_online">Ativos</string>
+    <string name="stat_attention">Atenção</string>
+    <string name="stat_alerts">Alertas</string>
+    <string name="fleet_empty_title">Nenhum dispositivo registrado</string>
+    <string name="fleet_empty_desc">Inscreva este celular na aba Dispositivo ou adicione dispositivos no Admin Web.</string>
+    <string name="device_last_report">Último envio %1$s</string>
+    <string name="device_no_reports">Sem envios ainda</string>
+
+    <string name="detail_default_title">Dispositivo</string>
+    <string name="detail_no_telemetry">Este dispositivo ainda não enviou telemetria.</string>
+    <string name="kpi_cpu">CPU</string>
+    <string name="kpi_memory">Memória</string>
+    <string name="kpi_disk">Disco</string>
+    <string name="kpi_battery">Bateria</string>
+    <string name="kpi_uptime">Tempo ligado</string>
+    <string name="kpi_rx_total">Rx total</string>
+    <string name="chart_cpu">Uso de CPU (%)</string>
+    <string name="chart_memory">Uso de memória (%)</string>
+    <string name="chart_disk">Uso de disco (%)</string>
+    <string name="chart_battery">Bateria (%)</string>
+    <string name="chart_summary">Mín %1$s · Méd %2$s · Máx %3$s</string>
+    <string name="timeline_heading">Linha do tempo recente</string>
+    <string name="timeline_empty">Nenhum evento registrado ainda.</string>
+
+    <string name="not_reported">Não informado</string>
+    <string name="time_never">nunca</string>
+    <string name="time_just_now">agora</string>
+    <string name="time_sec_ago">há %1$ds</string>
+    <string name="time_min_ago">há %1$dm</string>
+    <string name="time_hour_ago">há %1$dh</string>
+    <string name="time_day_ago">há %1$dd</string>
+
+    <string name="state_online">Ativo</string>
+    <string name="state_late">Atrasado</string>
+    <string name="state_unresponsive">Sem resposta</string>
+    <string name="state_maintenance">Manutenção</string>
+    <string name="state_gracefully_off">Desligado</string>
+    <string name="state_never_seen">Nunca visto</string>
+    <string name="state_retired">Revogado</string>
+
+    <string name="banner_online">Ativo — último envio %1$s</string>
+    <string name="banner_late">Atrasado — sem envio desde %1$s</string>
+    <string name="banner_unresponsive_unknown">Sem resposta desde %1$s — causa desconhecida</string>
+    <string name="banner_unresponsive_known">Sem resposta desde %1$s — %2$s (%3$s)</string>
+    <string name="banner_paused">Manutenção planejada desde %1$s</string>
+    <string name="banner_gracefully_off">Desligamento anunciado às %1$s</string>
+    <string name="banner_retired">Revogado em %1$s</string>
+    <string name="banner_never_seen">Registrado — aguardando primeiro envio</string>
+
+    <string name="incidents_title">Incidentes</string>
+    <string name="incidents_subtitle">Visualização somente leitura. Reconhecimentos, silenciamentos e regras ficam no Admin Web.</string>
+    <string name="filter_all">Todos</string>
+    <string name="filter_firing">Disparando</string>
+    <string name="filter_pending">Pendente</string>
+    <string name="filter_resolved">Resolvido</string>
+    <string name="action_open_web_admin_incidents">Abrir Admin Web para Gerenciar Incidentes e Regras</string>
+    <string name="incidents_empty">Nenhum incidente corresponde ao filtro atual.</string>
+    <string name="incident_severity_since">Severidade: %1$s · Desde %2$s</string>
+    <string name="incident_acked">Reconhecido</string>
+    <string name="incident_snoozed_until">Adiado até %1$s</string>
+    <string name="incident_silenced_until">Silenciado até %1$s</string>
+
+    <string name="agent_title">Este Dispositivo e Serviço</string>
+    <string name="agent_subtitle">O modo padrão usa WorkManager (15–30 min) e reinicia automaticamente no boot.</string>
+    <string name="agent_status_title">Estado do agente</string>
+    <string name="agent_not_enrolled">Ainda não inscrito.</string>
+    <string name="agent_device_id">ID do dispositivo: %1$s</string>
+    <string name="agent_server">Servidor: %1$s</string>
+    <string name="agent_fingerprint">Impressão digital: %1$s…</string>
+    <string name="agent_pending_spool">Fila offline pendente: %1$d</string>
+    <string name="agent_last_report">Último envio: %1$s</string>
+    <string name="agent_none_yet">nenhum ainda</string>
+    <string name="agent_last_error">Último erro: %1$s</string>
+    <string name="action_report_now">Enviar Agora</string>
+    <string name="action_reset_enrollment">Limpar Inscrição</string>
+    <string name="agent_enroll_title">Inscrever Este Celular</string>
+    <string name="action_scan_qr">Escanear QR Code do Admin Web</string>
+    <string name="label_pairing_code">Código único de pareamento</string>
+    <string name="label_device_name_opt">Nome do dispositivo (opcional)</string>
+    <string name="action_enrolling">Inscrevendo…</string>
+    <string name="action_enroll_device">Inscrever Dispositivo</string>
+    <string name="agent_bg_mode_title">Modo de Execução em Background</string>
+    <string name="agent_fgs_title">Serviço Persistente (opt-in)</string>
+    <string name="agent_fgs_desc">Recomendado apenas para aparelhos dedicados/na tomada. O Android 15 limita FGS dataSync a 6h/24h.</string>
+    <string name="action_battery_opt_settings">Abrir Configurações de Bateria</string>
+
+    <string name="prefs_title">Preferências</string>
+    <string name="prefs_web_admin_title">Administração do Servidor (Somente Web)</string>
+    <string name="prefs_web_admin_desc">Regras de alerta, relatórios agendados, canais de notificação, intervalo de coleta, códigos de pareamento, revogação e senha são exclusivos do painel web.</string>
+    <string name="action_open_web_admin">Abrir Admin Web</string>
+    <string name="prefs_theme_title">Tema</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Escuro</string>
+    <string name="prefs_session_title">Sessão Viewer</string>
+    <string name="prefs_not_signed_in">Não conectado.</string>
+    <string name="prefs_signed_in_as">Conectado como %1$s em %2$s (escopo viewer somente leitura).</string>
+    <string name="action_sign_out">Sair</string>
+
+    <string name="qr_title">Escanear QR Code de Inscrição</string>
+    <string name="qr_desc">Aponte a câmera para o QR Code exibido em + Adicionar dispositivo no Admin Web do CoreView.</string>
+    <string name="qr_camera_required">A permissão de câmera é necessária para escanear o QR Code.</string>
+    <string name="qr_grant_camera">Permitir Câmera</string>
+    <string name="qr_invalid_payload">O QR não contém um pareamento válido do CoreView</string>
+    <string name="qr_camera_error">Não foi possível iniciar a câmera</string>
+
+    <string name="err_session_expired">Sessão expirada — entre novamente</string>
+    <string name="err_invalid_server_url">URL do servidor inválida</string>
+    <string name="err_sign_in_failed">Falha no login</string>
+    <string name="err_pairing_code_required">O código de pareamento é obrigatório</string>
+    <string name="err_enroll_failed">Falha na inscrição</string>
+    <string name="err_fgs_start">Não foi possível iniciar o serviço em primeiro plano</string>
+    <string name="msg_enrolled_as">Inscrito como %1$s</string>
+    <string name="msg_enrolled_toast">Dispositivo inscrito e WorkManager agendado</string>
+    <string name="msg_not_enrolled">Dispositivo não inscrito</string>
+    <string name="msg_report_sent">Relatório enviado (intervalo do servidor %1$ds)</string>
+    <string name="msg_report_spooled">Relatório guardado na fila offline: %1$s</string>
+    <string name="msg_enrollment_cleared">Inscrição local removida</string>
 </resources>

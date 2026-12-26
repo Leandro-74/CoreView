@@ -36,10 +36,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import io.github.leandro74.coreview.R
 import io.github.leandro74.coreview.ui.CoreViewUiState
 import io.github.leandro74.coreview.ui.qr.QrScannerDialog
 import io.github.leandro74.coreview.ui.theme.UiFormat
@@ -92,9 +94,9 @@ fun LocalAgentScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("This Device & Background Service", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.agent_title), style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Default mode uses WorkManager (15–30 min periodic) and restarts automatically on boot.",
+            stringResource(R.string.agent_subtitle),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -104,26 +106,30 @@ fun LocalAgentScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Agent Status", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.agent_status_title), style = MaterialTheme.typography.titleMedium)
                 val enrolled = state.enrolledDevice
                 if (enrolled == null) {
                     Text(
-                        "Not enrolled yet.",
+                        stringResource(R.string.agent_not_enrolled),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    Text("Device ID: ${enrolled.deviceId}", style = MaterialTheme.typography.bodySmall)
-                    Text("Server: ${enrolled.serverUrl}", style = MaterialTheme.typography.bodySmall)
-                    Text("Fingerprint: ${enrolled.fingerprint.take(16)}…", style = MaterialTheme.typography.bodySmall)
-                    Text("Pending spool: ${state.pendingSpoolCount}", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.agent_device_id, enrolled.deviceId), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.agent_server, enrolled.serverUrl), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.agent_fingerprint, enrolled.fingerprint.take(16)), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.agent_pending_spool, state.pendingSpoolCount), style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Last report: ${state.agentDiagnostics.lastReportAt?.let { UiFormat.dateTime(it) } ?: "none yet"}",
+                        stringResource(
+                            R.string.agent_last_report,
+                            state.agentDiagnostics.lastReportAt?.let { UiFormat.dateTime(it) }
+                                ?: stringResource(R.string.agent_none_yet),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (!state.agentDiagnostics.lastError.isNullOrBlank()) {
                         Text(
-                            "Last error: ${state.agentDiagnostics.lastError}",
+                            stringResource(R.string.agent_last_error, state.agentDiagnostics.lastError),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -133,10 +139,10 @@ fun LocalAgentScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(onClick = onReportNow) {
-                            Text("Report Now")
+                            Text(stringResource(R.string.action_report_now))
                         }
                         OutlinedButton(onClick = onResetEnrollment) {
-                            Text("Reset Enrollment")
+                            Text(stringResource(R.string.action_reset_enrollment))
                         }
                     }
                 }
@@ -149,19 +155,19 @@ fun LocalAgentScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Enroll This Phone", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.agent_enroll_title), style = MaterialTheme.typography.titleMedium)
                     OutlinedButton(
                         onClick = { showScanner = true },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Default.QrCodeScanner, contentDescription = null)
-                        Text("  Scan QR Code from Web Admin")
+                        Text("  " + stringResource(R.string.action_scan_qr))
                     }
 
                     OutlinedTextField(
                         value = serverUrl,
                         onValueChange = { serverUrl = it },
-                        label = { Text("Server URL") },
+                        label = { Text(stringResource(R.string.label_server_url)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         modifier = Modifier.fillMaxWidth(),
@@ -170,7 +176,7 @@ fun LocalAgentScreen(
                     OutlinedTextField(
                         value = code,
                         onValueChange = { code = it },
-                        label = { Text("One-Time Pairing Code") },
+                        label = { Text(stringResource(R.string.label_pairing_code)) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
@@ -179,7 +185,7 @@ fun LocalAgentScreen(
                     OutlinedTextField(
                         value = deviceName,
                         onValueChange = { deviceName = it },
-                        label = { Text("Device Name (optional)") },
+                        label = { Text(stringResource(R.string.label_device_name_opt)) },
                         placeholder = { Text("${Build.MANUFACTURER} ${Build.MODEL}") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -191,7 +197,7 @@ fun LocalAgentScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "Allow plaintext HTTP on trusted LAN",
+                            stringResource(R.string.label_allow_http),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
@@ -207,7 +213,13 @@ fun LocalAgentScreen(
                         enabled = !state.enrollLoading,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (state.enrollLoading) "Enrolling…" else "Enroll Device")
+                        Text(
+                            if (state.enrollLoading) {
+                                stringResource(R.string.action_enrolling)
+                            } else {
+                                stringResource(R.string.action_enroll_device)
+                            },
+                        )
                     }
                 }
             }
@@ -218,16 +230,16 @@ fun LocalAgentScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Background Execution Mode", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.agent_bg_mode_title), style = MaterialTheme.typography.titleMedium)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text("Persistent Foreground Service (opt-in)", style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.agent_fgs_title), style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Recommended only for plugged/dedicated phones. Android 15 caps dataSync FGS at 6h/24h.",
+                            stringResource(R.string.agent_fgs_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -262,7 +274,7 @@ fun LocalAgentScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Open Battery Optimization Settings")
+                    Text(stringResource(R.string.action_battery_opt_settings))
                 }
             }
         }

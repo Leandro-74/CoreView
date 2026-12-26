@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -44,6 +45,7 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import io.github.leandro74.coreview.R
 import io.github.leandro74.coreview.protocol.CoreViewProtocol
 import io.github.leandro74.coreview.protocol.QrEnrollmentPayload
 import java.util.concurrent.Executors
@@ -88,22 +90,22 @@ fun QrScannerDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Scan Enrollment QR Code",
+                    text = stringResource(R.string.qr_title),
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    text = "Point the camera at the QR code shown under + Add device in CoreView Web Admin.",
+                    text = stringResource(R.string.qr_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 if (!hasPermission) {
                     Text(
-                        text = "Camera permission is required to scan QR codes.",
+                        text = stringResource(R.string.qr_camera_required),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }) {
-                        Text("Grant Camera Permission")
+                        Text(stringResource(R.string.qr_grant_camera))
                     }
                 } else {
                     val executor = remember { Executors.newSingleThreadExecutor() }
@@ -166,7 +168,7 @@ fun QrScannerDialog(
                                                                     onScanned(parsed)
                                                                 }
                                                             } else if (parsed == null) {
-                                                                scanError = "QR is not a CoreView enrollment payload"
+                                                                scanError = ctx.getString(R.string.qr_invalid_payload)
                                                             }
                                                         } catch (_: Exception) {
                                                             // Frame did not contain a readable QR code.
@@ -184,7 +186,7 @@ fun QrScannerDialog(
                                                 analysis,
                                             )
                                         }.onFailure { err ->
-                                            scanError = err.message ?: "Unable to start camera"
+                                            scanError = err.message ?: ctx.getString(R.string.qr_camera_error)
                                         }
                                     },
                                     ContextCompat.getMainExecutor(ctx),
@@ -208,7 +210,7 @@ fun QrScannerDialog(
                     horizontalArrangement = Arrangement.End,
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Cancel")
+                        Text(stringResource(R.string.action_cancel))
                     }
                 }
             }

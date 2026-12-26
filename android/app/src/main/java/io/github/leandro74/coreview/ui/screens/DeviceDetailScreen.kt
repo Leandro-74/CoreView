@@ -30,8 +30,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.leandro74.coreview.R
 import io.github.leandro74.coreview.net.TimelineEventView
 import io.github.leandro74.coreview.ui.CoreViewUiState
 import io.github.leandro74.coreview.ui.theme.ThemeMode
@@ -47,6 +50,7 @@ fun DeviceDetailScreen(
     onRefresh: () -> Unit,
     onSelectWindow: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val dev = state.selectedDevice ?: state.devices.find { it.id == state.selectedDeviceId }
     val dark = when (state.themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -70,10 +74,10 @@ fun DeviceDetailScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                     Column {
-                        Text(dev?.name ?: "Device", style = MaterialTheme.typography.titleLarge)
+                        Text(dev?.name ?: stringResource(R.string.detail_default_title), style = MaterialTheme.typography.titleLarge)
                         if (dev != null) {
                             Text(
                                 dev.deviceClass,
@@ -84,7 +88,7 @@ fun DeviceDetailScreen(
                     }
                 }
                 IconButton(onClick = onRefresh) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_refresh))
                 }
             }
         }
@@ -97,7 +101,7 @@ fun DeviceDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = UiFormat.honestBanner(dev),
+                        text = UiFormat.honestBanner(context, dev),
                         color = tone,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
@@ -114,7 +118,7 @@ fun DeviceDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            "This device has not sent a telemetry report yet.",
+                            stringResource(R.string.detail_no_telemetry),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(16.dp),
                         )
@@ -125,22 +129,22 @@ fun DeviceDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            KpiTile("CPU", UiFormat.percent(rep.cpuPercent), Modifier.weight(1f))
-                            KpiTile("Memory", UiFormat.percent(rep.memoryPercent), Modifier.weight(1f))
+                            KpiTile(stringResource(R.string.kpi_cpu), UiFormat.percent(context, rep.cpuPercent), Modifier.weight(1f))
+                            KpiTile(stringResource(R.string.kpi_memory), UiFormat.percent(context, rep.memoryPercent), Modifier.weight(1f))
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            KpiTile("Disk", UiFormat.percent(rep.diskPercent), Modifier.weight(1f))
-                            KpiTile("Battery", UiFormat.percent(rep.batteryPercent), Modifier.weight(1f))
+                            KpiTile(stringResource(R.string.kpi_disk), UiFormat.percent(context, rep.diskPercent), Modifier.weight(1f))
+                            KpiTile(stringResource(R.string.kpi_battery), UiFormat.percent(context, rep.batteryPercent), Modifier.weight(1f))
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            KpiTile("Uptime", UiFormat.durationSeconds(rep.uptimeSeconds), Modifier.weight(1f))
-                            KpiTile("Rx Total", UiFormat.bytes(rep.networkRxBytes), Modifier.weight(1f))
+                            KpiTile(stringResource(R.string.kpi_uptime), UiFormat.durationSeconds(rep.uptimeSeconds), Modifier.weight(1f))
+                            KpiTile(stringResource(R.string.kpi_rx_total), UiFormat.bytes(context, rep.networkRxBytes), Modifier.weight(1f))
                         }
                     }
                 }
@@ -167,21 +171,21 @@ fun DeviceDetailScreen(
             val battSeries = state.reports.mapNotNull { it.batteryPercent }
 
             if (cpuSeries.isNotEmpty()) {
-                item { MetricSparkChart("CPU Usage (%)", cpuSeries) }
+                item { MetricSparkChart(stringResource(R.string.chart_cpu), cpuSeries) }
             }
             if (memSeries.isNotEmpty()) {
-                item { MetricSparkChart("Memory Usage (%)", memSeries) }
+                item { MetricSparkChart(stringResource(R.string.chart_memory), memSeries) }
             }
             if (diskSeries.isNotEmpty()) {
-                item { MetricSparkChart("Disk Usage (%)", diskSeries) }
+                item { MetricSparkChart(stringResource(R.string.chart_disk), diskSeries) }
             }
             if (battSeries.isNotEmpty()) {
-                item { MetricSparkChart("Battery (%)", battSeries) }
+                item { MetricSparkChart(stringResource(R.string.chart_battery), battSeries) }
             }
 
             item {
                 Text(
-                    "Recent Timeline",
+                    stringResource(R.string.timeline_heading),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -194,7 +198,7 @@ fun DeviceDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            "No timeline events yet.",
+                            stringResource(R.string.timeline_empty),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(16.dp),
                         )
@@ -224,6 +228,7 @@ private fun KpiTile(label: String, value: String, modifier: Modifier = Modifier)
 
 @Composable
 private fun MetricSparkChart(title: String, values: List<Double>) {
+    val context = LocalContext.current
     val accent = MaterialTheme.colorScheme.primary
     val min = values.minOrNull() ?: 0.0
     val avg = values.average()
@@ -243,7 +248,12 @@ private fun MetricSparkChart(title: String, values: List<Double>) {
             ) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Min ${UiFormat.percent(min)} · Avg ${UiFormat.percent(avg)} · Max ${UiFormat.percent(max)}",
+                    stringResource(
+                        R.string.chart_summary,
+                        UiFormat.percent(context, min),
+                        UiFormat.percent(context, avg),
+                        UiFormat.percent(context, max),
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

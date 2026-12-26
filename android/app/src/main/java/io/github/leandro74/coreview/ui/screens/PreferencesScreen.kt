@@ -20,7 +20,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.leandro74.coreview.R
 import io.github.leandro74.coreview.ui.CoreViewUiState
 import io.github.leandro74.coreview.ui.theme.ThemeMode
 
@@ -38,16 +40,16 @@ fun PreferencesScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Preferences", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.prefs_title), style = MaterialTheme.typography.headlineSmall)
 
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Server Administration (Web Only)", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.prefs_web_admin_title), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Alert rules, report schedules, notification channels, polling intervals, enrollment codes, device revocation, and account settings are managed exclusively in the web dashboard.",
+                    stringResource(R.string.prefs_web_admin_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -56,7 +58,7 @@ fun PreferencesScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
-                    Text("  Open Web Admin")
+                    Text("  " + stringResource(R.string.action_open_web_admin))
                 }
             }
         }
@@ -66,7 +68,7 @@ fun PreferencesScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Theme", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.prefs_theme_title), style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
@@ -75,9 +77,9 @@ fun PreferencesScreen(
                             label = {
                                 Text(
                                     when (mode) {
-                                        ThemeMode.SYSTEM -> "System"
-                                        ThemeMode.LIGHT -> "Light"
-                                        ThemeMode.DARK -> "Dark"
+                                        ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+                                        ThemeMode.LIGHT -> stringResource(R.string.theme_light)
+                                        ThemeMode.DARK -> stringResource(R.string.theme_dark)
                                     },
                                 )
                             },
@@ -92,17 +94,17 @@ fun PreferencesScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Viewer Session", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.prefs_session_title), style = MaterialTheme.typography.titleMedium)
                 val sess = state.session
                 if (sess == null) {
                     Text(
-                        "Not signed in.",
+                        stringResource(R.string.prefs_not_signed_in),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     Text(
-                        "Signed in as ${sess.username} on ${sess.serverUrl} (read-only viewer scope).",
+                        stringResource(R.string.prefs_signed_in_as, sess.username, sess.serverUrl),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -110,7 +112,7 @@ fun PreferencesScreen(
                         onClick = onLogout,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Sign Out")
+                        Text(stringResource(R.string.action_sign_out))
                     }
                 }
             }

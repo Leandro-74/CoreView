@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.leandro74.coreview.R
 import io.github.leandro74.coreview.net.ApiHttpException
 import io.github.leandro74.coreview.net.CoreViewApiClient
 import io.github.leandro74.coreview.net.DeviceStateView
@@ -153,7 +154,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val cleanRes = UrlValidator.validateServerUrl(serverUrl, allowPlaintextHttp)
             if (cleanRes.isFailure) {
                 _state.update {
-                    it.copy(authLoading = false, authError = cleanRes.exceptionOrNull()?.message ?: "Invalid server URL")
+                    it.copy(
+                        authLoading = false,
+                        authError = cleanRes.exceptionOrNull()?.message ?: appContext.getString(R.string.err_invalid_server_url),
+                    )
                 }
                 return@launch
             }
@@ -183,7 +187,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 onFailure = { err ->
                     _state.update {
-                        it.copy(authLoading = false, authError = err.message ?: "Sign in failed")
+                        it.copy(authLoading = false, authError = err.message ?: appContext.getString(R.string.err_sign_in_failed))
                     }
                 },
             )
@@ -309,7 +313,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update {
                 it.copy(
                     session = null,
-                    authError = "Session expired — please sign in again",
+                    authError = appContext.getString(R.string.err_session_expired),
                 )
             }
             return true
@@ -344,14 +348,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val cleanRes = UrlValidator.validateServerUrl(serverUrl, allowPlaintextHttp)
             if (cleanRes.isFailure) {
                 _state.update {
-                    it.copy(enrollLoading = false, enrollError = cleanRes.exceptionOrNull()?.message ?: "Invalid server URL")
+                    it.copy(
+                        enrollLoading = false,
+                        enrollError = cleanRes.exceptionOrNull()?.message ?: appContext.getString(R.string.err_invalid_server_url),
+                    )
                 }
                 return@launch
             }
             val cleanUrl = cleanRes.getOrThrow()
             val trimmedCode = code.trim()
             if (trimmedCode.isEmpty()) {
-                _state.update { it.copy(enrollLoading = false, enrollError = "Pairing code is required") }
+                _state.update { it.copy(enrollLoading = false, enrollError = appContext.getString(R.string.err_pairing_code_required)) }
                 return@launch
             }
             val finalName = deviceName.trim().ifEmpty {
@@ -377,14 +384,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update {
                         it.copy(
                             enrollLoading = false,
-                            enrollMessage = "Enrolled as $finalName",
-                            toastMessage = "Device enrolled and background WorkManager scheduled",
+                            enrollMessage = appContext.getString(R.string.msg_enrolled_as, finalName),
+                            toastMessage = appContext.getString(R.string.msg_enrolled_toast),
                         )
                     }
                 },
                 onFailure = { err ->
                     _state.update {
-                        it.copy(enrollLoading = false, enrollError = err.message ?: "Enrollment failed")
+                        it.copy(enrollLoading = false, enrollError = err.message ?: appContext.getString(R.string.err_enroll_failed))
                     }
                 },
             )
@@ -397,7 +404,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { CoreViewForegroundService.start(appContext) }
                 .onFailure { err ->
                     store.setFgsEnabled(false)
-                    _state.update { it.copy(toastMessage = err.message ?: "Unable to start foreground service") }
+                    _state.update { it.copy(toastMessage = err.message ?: appContext.getString(R.string.err_fgs_start)) }
                 }
         } else {
             CoreViewForegroundService.stop(appContext)
@@ -409,9 +416,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val outcome = sender.sendOnce()
             val msg = when (outcome) {
-                SendOutcome.NotEnrolled -> "Device is not enrolled"
-                is SendOutcome.Sent -> "Report sent (server interval ${outcome.intervalSeconds}s)"
-                is SendOutcome.Spooled -> "Report spooled offline: ${outcome.reason}"
+                SendOutcome.NotEnrolled -> appContext.getString(R.string.msg_not_enrolled)
+                is SendOutcome.Sent -> appContext.getString(R.string.msg_report_sent, outcome.intervalSeconds)
+                is SendOutcome.Spooled -> appContext.getString(R.string.msg_report_spooled, outcome.reason)
             }
             refreshLocalAgentState()
             _state.update { it.copy(toastMessage = msg) }
@@ -425,6 +432,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         store.clearEnrollment()
         spool.clear()
         refreshLocalAgentState()
-        _state.update { it.copy(toastMessage = "Local enrollment cleared") }
+        _state.update { it.copy(toastMessage = appContext.getString(R.string.msg_enrollment_cleared)) }
     }
 }

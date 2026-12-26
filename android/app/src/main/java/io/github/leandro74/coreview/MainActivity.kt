@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -109,10 +110,10 @@ private fun CoreViewApp(vm: MainViewModel) {
             Scaffold(
                 topBar = {
                     TopAppBar(
-                        title = { Text("CoreView") },
+                        title = { Text(stringResource(R.string.app_name)) },
                         actions = {
                             TextButton(onClick = { vm.setSetupLocalOnly(false) }) {
-                                Text("Back to Sign In")
+                                Text(stringResource(R.string.action_back_to_sign_in))
                             }
                         },
                     )
@@ -153,7 +154,7 @@ private fun CoreViewApp(vm: MainViewModel) {
                         selected = state.activeTab == AppTab.FLEET,
                         onClick = { vm.setTab(AppTab.FLEET) },
                         icon = { Icon(Icons.Default.Dashboard, contentDescription = null) },
-                        label = { Text("Fleet") },
+                        label = { Text(stringResource(R.string.nav_fleet)) },
                     )
                     NavigationBarItem(
                         selected = state.activeTab == AppTab.INCIDENTS,
@@ -169,19 +170,19 @@ private fun CoreViewApp(vm: MainViewModel) {
                                 Icon(Icons.Default.Notifications, contentDescription = null)
                             }
                         },
-                        label = { Text("Incidents") },
+                        label = { Text(stringResource(R.string.nav_incidents)) },
                     )
                     NavigationBarItem(
                         selected = state.activeTab == AppTab.LOCAL_AGENT,
                         onClick = { vm.setTab(AppTab.LOCAL_AGENT) },
                         icon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null) },
-                        label = { Text("Device") },
+                        label = { Text(stringResource(R.string.nav_device)) },
                     )
                     NavigationBarItem(
                         selected = state.activeTab == AppTab.PREFERENCES,
                         onClick = { vm.setTab(AppTab.PREFERENCES) },
                         icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                        label = { Text("Prefs") },
+                        label = { Text(stringResource(R.string.nav_prefs)) },
                     )
                 }
             },

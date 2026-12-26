@@ -22,7 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.leandro74.coreview.R
 import io.github.leandro74.coreview.ui.CoreViewUiState
 import io.github.leandro74.coreview.ui.theme.UiFormat
 
@@ -50,32 +52,37 @@ fun IncidentsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Incidents", style = MaterialTheme.typography.headlineSmall)
+                    Text(stringResource(R.string.incidents_title), style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Read-only view. Ack, snooze, silence, and alert rules live in Web Admin.",
+                        stringResource(R.string.incidents_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = onRefresh) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_refresh))
                 }
             }
         }
 
         item {
+            val filters = listOf(
+                "all" to stringResource(R.string.filter_all),
+                "firing" to stringResource(R.string.filter_firing),
+                "pending" to stringResource(R.string.filter_pending),
+                "resolved" to stringResource(R.string.filter_resolved),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                listOf("all" to "All", "firing" to "Firing", "pending" to "Pending", "resolved" to "Resolved")
-                    .forEach { (key, label) ->
-                        FilterChip(
-                            selected = state.incidentFilter == key,
-                            onClick = { onSelectFilter(key) },
-                            label = { Text(label) },
-                        )
-                    }
+                filters.forEach { (key, label) ->
+                    FilterChip(
+                        selected = state.incidentFilter == key,
+                        onClick = { onSelectFilter(key) },
+                        label = { Text(label) },
+                    )
+                }
             }
         }
 
@@ -85,7 +92,7 @@ fun IncidentsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
-                Text("  Open Web Admin to Manage Incidents & Rules")
+                Text("  " + stringResource(R.string.action_open_web_admin_incidents))
             }
         }
 
@@ -96,7 +103,7 @@ fun IncidentsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        "No incidents match the current filter.",
+                        stringResource(R.string.incidents_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(16.dp),
                     )
@@ -128,14 +135,18 @@ fun IncidentsScreen(
                             )
                         }
                         Text(
-                            "Severity: ${inc.severity} · Since ${UiFormat.dateTime(inc.firstSeenAt)}",
+                            stringResource(R.string.incident_severity_since, inc.severity, UiFormat.dateTime(inc.firstSeenAt)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         val notes = buildList {
-                            if (!inc.ackedAt.isNullOrBlank()) add("Acknowledged")
-                            if (!inc.snoozeUntil.isNullOrBlank()) add("Snoozed until ${UiFormat.dateTime(inc.snoozeUntil)}")
-                            if (!inc.silenceUntil.isNullOrBlank()) add("Silenced until ${UiFormat.dateTime(inc.silenceUntil)}")
+                            if (!inc.ackedAt.isNullOrBlank()) add(stringResource(R.string.incident_acked))
+                            if (!inc.snoozeUntil.isNullOrBlank()) {
+                                add(stringResource(R.string.incident_snoozed_until, UiFormat.dateTime(inc.snoozeUntil)))
+                            }
+                            if (!inc.silenceUntil.isNullOrBlank()) {
+                                add(stringResource(R.string.incident_silenced_until, UiFormat.dateTime(inc.silenceUntil)))
+                            }
                         }
                         if (notes.isNotEmpty()) {
                             Text(

@@ -27,8 +27,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.leandro74.coreview.R
 import io.github.leandro74.coreview.net.DeviceStateView
 import io.github.leandro74.coreview.ui.CoreViewUiState
 import io.github.leandro74.coreview.ui.theme.ThemeMode
@@ -65,15 +68,15 @@ fun FleetScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text("Fleet Overview", style = MaterialTheme.typography.headlineSmall)
+                    Text(stringResource(R.string.fleet_title), style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Read-only · ${state.intervalSeconds}s cadence",
+                        stringResource(R.string.fleet_cadence, state.intervalSeconds),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = onRefresh) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_refresh))
                 }
             }
         }
@@ -83,10 +86,10 @@ fun FleetScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                StatChip("Total", total.toString(), Modifier.weight(1f))
-                StatChip("Online", online.toString(), Modifier.weight(1f))
-                StatChip("Attention", attention.toString(), Modifier.weight(1f))
-                StatChip("Alerts", state.firingCount.toString(), Modifier.weight(1f))
+                StatChip(stringResource(R.string.stat_total), total.toString(), Modifier.weight(1f))
+                StatChip(stringResource(R.string.stat_online), online.toString(), Modifier.weight(1f))
+                StatChip(stringResource(R.string.stat_attention), attention.toString(), Modifier.weight(1f))
+                StatChip(stringResource(R.string.stat_alerts), state.firingCount.toString(), Modifier.weight(1f))
             }
         }
 
@@ -100,9 +103,9 @@ fun FleetScreen(
                         modifier = Modifier.padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text("No devices enrolled yet", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.fleet_empty_title), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Enroll this phone under This Device or add devices in CoreView Web Admin.",
+                            stringResource(R.string.fleet_empty_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -136,7 +139,13 @@ private fun DeviceSummaryCard(
     dark: Boolean,
     onClick: () -> Unit,
 ) {
+    val context = LocalContext.current
     val dotColor = statusColor(dev.contactState, dark)
+    val lastReport = if (dev.lastSeenAt != null) {
+        stringResource(R.string.device_last_report, UiFormat.relative(context, dev.lastSeenAt))
+    } else {
+        stringResource(R.string.device_no_reports)
+    }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier
@@ -153,7 +162,7 @@ private fun DeviceSummaryCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(dev.name, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "${dev.deviceClass} · ${if (dev.lastSeenAt != null) "Last report ${UiFormat.relative(dev.lastSeenAt)}" else "No reports yet"}",
+                    "${dev.deviceClass} · $lastReport",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -174,7 +183,7 @@ private fun DeviceSummaryCard(
                             .background(dotColor),
                     )
                     Text(
-                        text = UiFormat.contactStateLabel(dev.contactState),
+                        text = UiFormat.contactStateLabel(context, dev.contactState),
                         style = MaterialTheme.typography.labelSmall,
                         color = dotColor,
                     )

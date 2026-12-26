@@ -1,11 +1,13 @@
 package io.github.leandro74.coreview.ui.theme
 
+import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import io.github.leandro74.coreview.R
 import io.github.leandro74.coreview.net.DeviceStateView
 import java.time.Duration
 import java.time.Instant
@@ -103,16 +105,16 @@ object UiFormat {
         return runCatching { dateTimeFmt.format(Instant.parse(iso)) }.getOrDefault("—")
     }
 
-    fun relative(iso: String?): String {
-        if (iso.isNullOrBlank()) return "never"
+    fun relative(context: Context, iso: String?): String {
+        if (iso.isNullOrBlank()) return context.getString(R.string.time_never)
         return runCatching {
             val sec = Duration.between(Instant.parse(iso), Instant.now()).seconds.coerceAtLeast(0)
             when {
-                sec < 5 -> "just now"
-                sec < 60 -> "${sec}s ago"
-                sec < 3600 -> "${sec / 60}m ago"
-                sec < 86400 -> "${sec / 3600}h ago"
-                else -> "${sec / 86400}d ago"
+                sec < 5 -> context.getString(R.string.time_just_now)
+                sec < 60 -> context.getString(R.string.time_sec_ago, sec)
+                sec < 3600 -> context.getString(R.string.time_min_ago, sec / 60)
+                sec < 86400 -> context.getString(R.string.time_hour_ago, sec / 3600)
+                else -> context.getString(R.string.time_day_ago, sec / 86400)
             }
         }.getOrDefault("—")
     }
@@ -127,11 +129,12 @@ object UiFormat {
         }
     }
 
-    fun percent(value: Double?): String =
-        if (value == null) "Not reported" else String.format(Locale.US, "%.1f%%", value)
+    fun percent(context: Context, value: Double?): String =
+        if (value == null) context.getString(R.string.not_reported)
+        else String.format(Locale.getDefault(), "%.1f%%", value)
 
-    fun bytes(value: Long?): String {
-        if (value == null || value < 0) return "Not reported"
+    fun bytes(context: Context, value: Long?): String {
+        if (value == null || value < 0) return context.getString(R.string.not_reported)
         var v = value.toDouble()
         val units = arrayOf("B", "KiB", "MiB", "GiB", "TiB")
         var idx = 0
@@ -139,36 +142,36 @@ object UiFormat {
             v /= 1024.0
             idx++
         }
-        return if (idx == 0) "$value B" else String.format(Locale.US, "%.1f %s", v, units[idx])
+        return if (idx == 0) "$value B" else String.format(Locale.getDefault(), "%.1f %s", v, units[idx])
     }
 
-    fun contactStateLabel(state: String): String = when (state) {
-        "online" -> "Online"
-        "late" -> "Late"
-        "unresponsive" -> "Unresponsive"
-        "paused_expected" -> "Maintenance"
-        "gracefully_off" -> "Offline (graceful)"
-        "unknown_never_seen" -> "Never seen"
-        "retired" -> "Retired"
+    fun contactStateLabel(context: Context, state: String): String = when (state) {
+        "online" -> context.getString(R.string.state_online)
+        "late" -> context.getString(R.string.state_late)
+        "unresponsive" -> context.getString(R.string.state_unresponsive)
+        "paused_expected" -> context.getString(R.string.state_maintenance)
+        "gracefully_off" -> context.getString(R.string.state_gracefully_off)
+        "unknown_never_seen" -> context.getString(R.string.state_never_seen)
+        "retired" -> context.getString(R.string.state_retired)
         else -> state
     }
 
-    fun honestBanner(dev: DeviceStateView): String {
+    fun honestBanner(context: Context, dev: DeviceStateView): String {
         val since = clock(dev.contactSince)
         return when (dev.contactState) {
-            "online" -> "Online — last report ${relative(dev.lastSeenAt)}"
-            "late" -> "Late — overdue since $since"
+            "online" -> context.getString(R.string.banner_online, relative(context, dev.lastSeenAt))
+            "late" -> context.getString(R.string.banner_late, since)
             "unresponsive" -> {
                 if (dev.cause.isBlank() || dev.cause == "unknown") {
-                    "Unresponsive since $since — cause unknown"
+                    context.getString(R.string.banner_unresponsive_unknown, since)
                 } else {
-                    "Unresponsive since $since — ${dev.cause} (${dev.causeConfidence})"
+                    context.getString(R.string.banner_unresponsive_known, since, dev.cause, dev.causeConfidence)
                 }
             }
-            "paused_expected" -> "Planned maintenance since $since"
-            "gracefully_off" -> "Signed off at $since"
-            "retired" -> "Retired at ${dateTime(dev.revokedAt ?: dev.contactSince)}"
-            else -> "Enrolled — waiting for first report"
+            "paused_expected" -> context.getString(R.string.banner_paused, since)
+            "gracefully_off" -> context.getString(R.string.banner_gracefully_off, since)
+            "retired" -> context.getString(R.string.banner_retired, dateTime(dev.revokedAt ?: dev.contactSince))
+            else -> context.getString(R.string.banner_never_seen)
         }
     }
 }
