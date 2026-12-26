@@ -6,6 +6,16 @@ import { t } from "./i18n.js";
 // dashboard re-renders charts on every poll).
 const chartAbortByHost = new WeakMap();
 
+// Series colors are interpolated into SVG attributes and style
+// strings; only allow plain CSS color values through.
+function safeColor(color) {
+  const c = String(color || "").trim();
+  if (/^#[0-9a-fA-F]{3,8}$/.test(c)) return c;
+  if (/^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(c)) return c;
+  if (/^var\(--[a-zA-Z0-9-]+\)$/.test(c)) return c;
+  return "#888888";
+}
+
 export function deriveNetworkRates(reports) {
   const rxPoints = [];
   const txPoints = [];
@@ -65,6 +75,7 @@ export function renderTimeSeriesChart(host, {
 
   const validSeries = (series || []).map((s) => ({
     ...s,
+    color: safeColor(s.color),
     points: (s.points || [])
       .map((p) => ({ ms: Date.parse(p.at), at: p.at, value: p.value }))
       .filter((p) => Number.isFinite(p.ms) && typeof p.value === "number" && Number.isFinite(p.value))
