@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 )
@@ -85,7 +86,7 @@ func ValidateReport(r Report) error {
 		if p == nil {
 			continue
 		}
-		if *p < 0 || *p != *p { // negative or NaN
+		if *p < 0 || math.IsNaN(*p) || math.IsInf(*p, 0) {
 			return fmt.Errorf("%w: %s out of range", ErrInvalidReport, name)
 		}
 		if name != "load_avg_1" && *p > 100 {
@@ -147,6 +148,9 @@ func SignIngest(priv ed25519.PrivateKey, deviceID string, timestampUnixNano int6
 
 // VerifyIngest checks timestamp freshness (against now) and signature.
 func VerifyIngest(pub ed25519.PublicKey, deviceID string, timestampUnixNano int64, body []byte, signatureHex string, now time.Time) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return ErrBadSignature
+	}
 	ts := time.Unix(0, timestampUnixNano)
 	if now.Sub(ts) > MaxClockSkew || ts.Sub(now) > MaxClockSkew {
 		return ErrStaleTimestamp

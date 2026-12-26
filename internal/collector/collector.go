@@ -7,6 +7,8 @@
 package collector
 
 import (
+	"math"
+	"os"
 	"runtime"
 	"time"
 
@@ -32,7 +34,11 @@ type Collector struct {
 func New() *Collector {
 	root := "/"
 	if runtime.GOOS == "windows" {
-		root = `C:\`
+		drive := os.Getenv("SystemDrive")
+		if drive == "" {
+			drive = "C:"
+		}
+		root = drive + `\`
 	}
 	return &Collector{
 		rootPath:     root,
@@ -58,12 +64,14 @@ func (c *Collector) Collect() protocol.Report {
 	}
 	rep.CPUPercent = c.cpuPercent()
 	if vm, err := mem.VirtualMemory(); err == nil && vm != nil {
-		v := vm.UsedPercent
-		rep.MemoryPercent = &v
+		rep.MemoryPercent = sanitizePercent(vm.UsedPercent)
 	}
 	if du, err := disk.Usage(c.rootPath); err == nil && du != nil {
-		rep.DiskPercent = &du.UsedPercent
+		rep.DiskPercent = sanitizePercent(du.UsedPercent)
 		total, used := du.Total, du.Used
+		if used > total {
+			used = total
+		}
 		rep.DiskTotalBytes = &total
 		rep.DiskUsedBytes = &used
 	}
@@ -77,10 +85,35 @@ func (c *Collector) Collect() protocol.Report {
 		rep.NetworkTxBytes = &tx
 	}
 	if avg, err := load.Avg(); err == nil && avg != nil {
-		v := avg.Load1
-		rep.LoadAvg1 = &v
+		rep.LoadAvg1 = sanitizeNonNeg(avg.Load1)
 	}
 	return rep
+}
+
+func sanitizePercent(v float64) *float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+		return nil
+	}
+	if v > 100 {
+		v = 100
+	}
+	return &v
+}
+
+func sanitizeNonNeg(v float64) *float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+		return nil
+	}
+	return &v
+}
+
+func totalCPUTime(t cpu.TimesStat) float64 {
+	if runtime.GOOS == "linux" {
+		// Linux /proc/stat already includes guest/guest_nice in user/nice;
+		// gopsutil's TimesStat.Total() adds them a second time.
+		return t.User + t.Nice + t.System + t.Idle + t.Iowait + t.Irq + t.Softirq + t.Steal
+	}
+	return t.Total()
 }
 
 // cpuPercent computes utilization since the previous Collect call from
@@ -97,17 +130,11 @@ func (c *Collector) cpuPercent() *float64 {
 	}
 	prev := c.prevTimes
 	c.prevTimes = &cur
-	totalDelta := cur.Total() - prev.Total()
+	totalDelta := totalCPUTime(cur) - totalCPUTime(*prev)
 	if totalDelta <= 0 {
 		return nil
 	}
 	idleDelta := (cur.Idle + cur.Iowait) - (prev.Idle + prev.Iowait)
 	pct := 100 * (1 - idleDelta/totalDelta)
-	if pct < 0 {
-		pct = 0
-	}
-	if pct > 100 {
-		pct = 100
-	}
-	return &pct
+	return sanitizePercent(pct)
 }

@@ -30,6 +30,16 @@ func TestReportValidation(t *testing.T) {
 	if err := ValidateReport(bad); err == nil {
 		t.Fatal("cpu NaN accepted")
 	}
+	bad = good
+	bad.LoadAvg1 = f64(math.Inf(1))
+	if err := ValidateReport(bad); err == nil {
+		t.Fatal("load_avg_1 +Inf accepted")
+	}
+	bad = good
+	bad.CPUPercent = f64(math.Inf(-1))
+	if err := ValidateReport(bad); err == nil {
+		t.Fatal("cpu -Inf accepted")
+	}
 }
 
 func TestIngestSignVerify(t *testing.T) {
@@ -49,6 +59,9 @@ func TestIngestSignVerify(t *testing.T) {
 	}
 	if err := VerifyIngest(pub, "dev-2", ts, body, sig, now); err == nil {
 		t.Fatal("signature for another device accepted")
+	}
+	if err := VerifyIngest(ed25519.PublicKey([]byte("short")), "dev-1", ts, body, sig, now); err != ErrBadSignature {
+		t.Fatalf("short key err = %v, want ErrBadSignature", err)
 	}
 	old := now.Add(-time.Hour)
 	if err := VerifyIngest(pub, "dev-1", old.UnixNano(), body, sig, now); err != ErrStaleTimestamp {
