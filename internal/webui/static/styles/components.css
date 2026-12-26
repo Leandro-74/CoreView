@@ -330,6 +330,8 @@ a:hover {
   gap: 16px;
   padding: 13px 16px;
   min-height: 52px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
 }
 
 button.adw-row {
@@ -371,6 +373,7 @@ button.adw-row {
   font-size: 12.5px;
   color: var(--text-secondary);
   margin-top: 2px;
+  overflow-wrap: anywhere;
 }
 
 .adw-row-end {
@@ -553,6 +556,7 @@ button.adw-row {
   width: min(520px, calc(100vw - 28px));
   max-height: calc(100vh - 40px);
   overflow: auto;
+  overscroll-behavior: contain;
   margin: auto;
 }
 
@@ -595,8 +599,8 @@ button.adw-row {
 /* Toasts */
 .toast-region {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
   z-index: 90;
   display: flex;
   flex-direction: column;
@@ -669,6 +673,7 @@ button.adw-row {
   width: 100%;
   min-height: 160px;
   margin-top: auto;
+  touch-action: pan-y;
 }
 
 .chart-svg {
@@ -717,4 +722,17 @@ button.adw-row {
 .code-box code {
   white-space: pre;
   color: var(--text-primary);
+}
+
+@media (pointer: coarse) {
+  .btn-sm,
+  .segmented-btn {
+    min-height: 40px;
+  }
+
+  .btn-icon {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+  }
 }

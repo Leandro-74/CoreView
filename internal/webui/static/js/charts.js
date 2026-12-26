@@ -209,8 +209,20 @@ export function renderTimeSeriesChart(host, {
     return pts[loIdx];
   };
 
+  let cachedRect = null;
+  const measureRect = () => {
+    cachedRect = svg.getBoundingClientRect();
+    return cachedRect;
+  };
+  const onResize = () => { cachedRect = null; };
+  window.addEventListener("resize", onResize, { passive: true });
+
   const onMove = (clientX) => {
-    const rect = svg.getBoundingClientRect();
+    if (!document.body.contains(svg)) {
+      window.removeEventListener("resize", onResize);
+      return;
+    }
+    const rect = cachedRect || measureRect();
     if (!rect.width) return;
     const svgX = ((clientX - rect.left) / rect.width) * W;
     if (svgX < pad.left || svgX > W - pad.right) {
@@ -250,15 +262,23 @@ export function renderTimeSeriesChart(host, {
   };
 
   const onLeave = () => {
+    cachedRect = null;
     hoverLine.setAttribute("visibility", "hidden");
     dots.forEach((d) => d.setAttribute("visibility", "hidden"));
     tooltip.classList.remove("is-visible");
   };
 
+  stage.addEventListener("mouseenter", measureRect, { passive: true });
   stage.addEventListener("mousemove", (e) => onMove(e.clientX));
   stage.addEventListener("mouseleave", onLeave);
+  stage.addEventListener("touchstart", (e) => {
+    measureRect();
+    if (e.touches && e.touches[0]) onMove(e.touches[0].clientX);
+  }, { passive: true });
   stage.addEventListener("touchmove", (e) => {
     if (e.touches && e.touches[0]) onMove(e.touches[0].clientX);
   }, { passive: true });
   stage.addEventListener("touchend", onLeave);
+  stage.addEventListener("touchcancel", onLeave);
+  stage.addEventListener("pointercancel", onLeave);
 }

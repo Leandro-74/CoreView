@@ -155,12 +155,61 @@ body {
   scrollbar-color: var(--border-strong) transparent;
 }
 
+button,
+a,
+input,
+select,
+.switch {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  scroll-margin-top: 24px;
+}
+
+.empty-desc,
+.page-subtitle,
+.auth-sub {
+  text-wrap: pretty;
+}
+
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  .boot-spinner {
+    animation: none;
+    border-color: var(--accent);
+  }
+
+  .skeleton {
+    animation: none;
+    background: var(--bg-inset);
+  }
+
+  .toast {
+    animation: none;
+  }
+
+  .btn,
+  .switch,
+  .switch::after,
+  .segmented-btn,
+  .adw-row-interactive,
+  .nav-item,
+  .device-picker-btn,
+  .device-option,
+  .swatch-btn,
+  .sidebar,
+  .chart-tooltip,
+  .pw-meter-fill {
+    transition: none;
   }
 }

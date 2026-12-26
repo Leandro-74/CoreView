@@ -63,6 +63,27 @@ export function formatDurationSeconds(sec) {
   return remH > 0 ? `${d}d ${remH}h` : `${d}d`;
 }
 
+const nfCache = new Map();
+
+function numberFormatter(decimals) {
+  const locale = getLang() === "pt-BR" ? "pt-BR" : "en-US";
+  const key = `${locale}:${decimals}`;
+  let fmt = nfCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    });
+    nfCache.set(key, fmt);
+  }
+  return fmt;
+}
+
+export function formatNumber(val, decimals = 1) {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+  return numberFormatter(decimals).format(Number(val));
+}
+
 export function formatBytes(bytes) {
   if (bytes === null || bytes === undefined || Number.isNaN(Number(bytes))) return t("overview.not_reported");
   let v = Number(bytes);
@@ -72,7 +93,8 @@ export function formatBytes(bytes) {
     v /= 1024;
     idx++;
   }
-  return idx === 0 ? `${Math.round(v)} B` : `${v.toFixed(v >= 100 ? 0 : 1)} ${units[idx]}`;
+  if (idx === 0) return `${numberFormatter(0).format(Math.round(v))}\u00a0B`;
+  return `${numberFormatter(v >= 100 ? 0 : 1).format(v)}\u00a0${units[idx]}`;
 }
 
 export function formatRate(bytesPerSec) {
@@ -82,7 +104,7 @@ export function formatRate(bytesPerSec) {
 
 export function formatPercent(val) {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return t("overview.not_reported");
-  return `${Number(val).toFixed(1)}%`;
+  return `${numberFormatter(1).format(Number(val))}%`;
 }
 
 export function statusPillClass(contactState) {

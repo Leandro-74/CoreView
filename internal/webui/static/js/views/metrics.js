@@ -1,5 +1,5 @@
 import { deriveNetworkRates, renderTimeSeriesChart } from "../charts.js";
-import { esc, formatRate } from "../format.js";
+import { esc, formatNumber, formatPercent, formatRate } from "../format.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
 import { refreshData, setSelectedDevice, store, syncUrlState } from "../state.js";
@@ -102,7 +102,7 @@ export function render(container) {
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#4b6fa5";
   const secondary = getComputedStyle(document.documentElement).getPropertyValue("--chart-secondary").trim() || "#5e8475";
 
-  const pct = (v) => `${v.toFixed(1)}%`;
+  const pct = formatPercent;
 
   renderTimeSeriesChart(container.querySelector("#m-chart-cpu"), {
     title: t("overview.cpu"),
@@ -157,7 +157,7 @@ export function render(container) {
     renderTimeSeriesChart(loadHost, {
       title: t("overview.load"),
       yMin: 0,
-      formatValue: (v) => v.toFixed(2),
+      formatValue: (v) => formatNumber(v, 2),
       series: [{ name: t("overview.load"), color: accent, points: loadPoints }]
     });
   } else {

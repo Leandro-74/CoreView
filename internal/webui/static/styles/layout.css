@@ -151,6 +151,7 @@
   position: sticky;
   top: 0;
   height: 100vh;
+  overscroll-behavior: contain;
   z-index: 30;
 }
 
@@ -246,6 +247,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .device-popover-search {
@@ -455,7 +457,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
+  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-sidebar);
   position: sticky;
@@ -486,6 +488,7 @@
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .page-subtitle {
@@ -639,6 +642,13 @@
   box-shadow: 0 0 0 2px var(--bg-surface) inset;
 }
 
+@media (pointer: coarse) {
+  .swatch-btn {
+    width: 38px;
+    height: 38px;
+  }
+}
+
 /* QR container */
 .qr-wrap {
   display: flex;
@@ -664,6 +674,8 @@
   align-items: flex-start;
   gap: 12px;
   padding: 13px 16px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
 }
 
 .timeline-item + .timeline-item {

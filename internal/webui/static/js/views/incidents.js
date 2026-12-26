@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { openIncidentWindowDialog } from "../components/modals.js";
 import { showToast } from "../components/toast.js";
-import { esc, formatDateTime, formatRelative } from "../format.js";
+import { esc, formatDateTime, formatNumber, formatRelative } from "../format.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
 import { refreshData, setSelectedDevice, store, syncUrlState } from "../state.js";
@@ -61,7 +61,7 @@ export function render(container, { onNavigate }) {
                 </div>
                 <div class="adw-row-desc" style="margin-top:5px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
                   <span class="tabular">${esc(t("incidents.since", { time: formatRelative(inc.firing_since || inc.first_seen_at) }))}</span>
-                  ${inc.value !== undefined && inc.value !== null ? `<span class="pill tabular">${esc(t("incidents.value", { val: Number(inc.value).toFixed(2) }))}</span>` : ""}
+                  ${inc.value !== undefined && inc.value !== null ? `<span class="pill tabular">${esc(t("incidents.value", { val: formatNumber(inc.value, 2) }))}</span>` : ""}
                   ${inc.acked_at ? `<span class="pill pill-accent">${esc(t("incidents.acked"))}</span>` : ""}
                   ${snoozed ? `<span class="pill" title="${esc(inc.snooze_reason || "")}">${esc(t("incidents.snoozed_until", { time: formatDateTime(inc.snooze_until) }))}</span>` : ""}
                   ${silenced ? `<span class="pill" title="${esc(inc.silence_reason || "")}">${esc(t("incidents.silenced_until", { time: formatDateTime(inc.silence_until) }))}${inc.silence_reason ? ` · ${esc(inc.silence_reason)}` : ""}</span>` : ""}

@@ -7,6 +7,7 @@ import {
   formatCause,
   formatContactBanner,
   formatDurationSeconds,
+  formatNumber,
   formatPercent,
   formatRate,
   formatRelative,
@@ -224,7 +225,7 @@ function renderDeviceDetail(container, { onNavigate }) {
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.cpu"))}</span>
             <span class="metric-value tabular">${esc(formatPercent(rep.cpu_percent))}</span>
-            <span class="metric-sub tabular">${esc(t("overview.load"))}: ${rep.load_avg_1 !== undefined ? rep.load_avg_1.toFixed(2) : t("overview.not_reported")}</span>
+            <span class="metric-sub tabular">${esc(t("overview.load"))}: ${rep.load_avg_1 !== undefined ? formatNumber(rep.load_avg_1, 2) : t("overview.not_reported")}</span>
           </div>
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.memory"))}</span>
@@ -313,7 +314,7 @@ function renderDeviceDetail(container, { onNavigate }) {
         title: t("overview.cpu"),
         yMin: 0,
         yMax: 100,
-        formatValue: (v) => `${v.toFixed(1)}%`,
+        formatValue: formatPercent,
         series: [{
           name: t("overview.cpu"),
           color: accent,
@@ -326,7 +327,7 @@ function renderDeviceDetail(container, { onNavigate }) {
         title: t("overview.memory"),
         yMin: 0,
         yMax: 100,
-        formatValue: (v) => `${v.toFixed(1)}%`,
+        formatValue: formatPercent,
         series: [{
           name: t("overview.memory"),
           color: accent,
