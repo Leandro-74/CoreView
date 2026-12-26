@@ -162,6 +162,7 @@ function renderCollection(pane) {
     const val = Math.max(1, Math.min(3600, Math.round(Number(input.value) || 1)));
     input.value = String(val);
     saveBtn.disabled = true;
+    saveBtn.dataset.busy = "true";
     saveBtn.textContent = t("common.saving");
     try {
       const updated = await api.putSettings(val);
@@ -172,6 +173,8 @@ function renderCollection(pane) {
       showToast(err.message || t("common.unknown_error"), "error");
       saveBtn.disabled = false;
       saveBtn.textContent = t("common.save");
+    } finally {
+      delete saveBtn.dataset.busy;
     }
   });
 }
@@ -224,12 +227,14 @@ function renderNotifications(pane) {
     btn.addEventListener("click", async () => {
       const typ = btn.dataset.testCh;
       btn.disabled = true;
+      btn.dataset.busy = "true";
       try {
         await api.testNotifyChannel(typ);
         showToast(t("notify.test_ok", { type: typ }), "success");
       } catch (err) {
         showToast(err.message || t("common.unknown_error"), "error");
       } finally {
+        delete btn.dataset.busy;
         try {
           store.channels = (await api.listNotifyChannels()) || [];
         } catch (_) {
@@ -318,6 +323,7 @@ function renderReports(pane) {
     const saveBtn = pane.querySelector("#rep-save-btn");
     errEl.textContent = "";
     saveBtn.disabled = true;
+    saveBtn.dataset.busy = "true";
     try {
       const updated = await api.putReportSettings({
         enabled: sw.getAttribute("aria-checked") === "true",
@@ -331,6 +337,7 @@ function renderReports(pane) {
     } catch (err) {
       errEl.textContent = err.message || t("common.unknown_error");
     } finally {
+      delete saveBtn.dataset.busy;
       saveBtn.disabled = false;
     }
   });
@@ -527,9 +534,11 @@ export function render(container, ctx) {
     (mountedHadData || !hasData) &&
     container.querySelector(".settings-layout")
   ) {
-    if (tab === "devices") {
-      const pane = container.querySelector("#settings-pane");
-      if (pane) renderDevices(pane);
+    const pane = container.querySelector("#settings-pane");
+    if (pane && tab === "devices") {
+      renderDevices(pane);
+    } else if (pane && tab === "notifications") {
+      renderNotifications(pane);
     }
     return;
   }
@@ -572,10 +581,4 @@ export function render(container, ctx) {
   else if (tab === "reports") renderReports(pane);
   else if (tab === "devices") renderDevices(pane);
   else if (tab === "account") renderAccount(pane);
-
-  container.querySelectorAll("[data-stab]").forEach((link) => {
-    link.addEventListener("click", () => {
-      store.settingsTab = link.dataset.stab;
-    });
-  });
 }

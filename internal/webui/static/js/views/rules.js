@@ -95,12 +95,15 @@ export function render(container) {
       const rule = rules.find((x) => x.id === sw.dataset.toggleRule);
       if (!rule) return;
       sw.disabled = true;
+      sw.dataset.busy = "true";
       try {
         await api.updateRule(rule.id, toRulePayload(rule, { enabled: !rule.enabled }));
         await refreshData(true);
       } catch (err) {
         showToast(err.message || t("common.unknown_error"), "error");
         sw.disabled = false;
+      } finally {
+        delete sw.dataset.busy;
       }
     });
   });

@@ -298,7 +298,7 @@ export function renderQrSvg(text, px = 176, label = "Enrollment QR code") {
   const { ver, spec, codewords } = encodeCodewords(bytes);
   const matrix = buildMatrix(ver, spec, codewords);
   const n = matrix.length;
-  const quiet = 2;
+  const quiet = 4;
   const total = n + quiet * 2;
   const paths = [];
   for (let r = 0; r < n; r++) {

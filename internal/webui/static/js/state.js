@@ -19,6 +19,7 @@ export const store = {
   selectedDeviceId: readStoredString(DEVICE_KEY, ""),
   deviceDetail: null,
   reports: [],
+  reportsMeta: { deviceId: "", window: "15m" },
   reportsWindow: "15m",
   timeline: [],
   timelineWindow: "24h",
@@ -102,6 +103,30 @@ export function syncUrlState() {
   }
 }
 
+export function resetStore() {
+  stopPolling();
+  store.user = null;
+  store.setupRequired = false;
+  store.devices = [];
+  store.deviceDetail = null;
+  store.reports = [];
+  store.reportsMeta = { deviceId: "", window: store.reportsWindow };
+  store.timeline = [];
+  store.incidents = [];
+  store.firingBadgeCount = 0;
+  store.rules = [];
+  store.settings = null;
+  store.reportSettings = null;
+  store.channels = [];
+  store.paused = false;
+  store.lastSyncedAt = null;
+  store.rateLimited = false;
+  store.loading = false;
+  lastSlowSyncMs = 0;
+  pendingRefresh = false;
+  pendingForceAll = false;
+}
+
 export function setSelectedDevice(id) {
   store.selectedDeviceId = id || "";
   try {
@@ -109,6 +134,7 @@ export function setSelectedDevice(id) {
   } catch (_) {}
   store.deviceDetail = null;
   store.reports = [];
+  store.reportsMeta = { deviceId: "", window: store.reportsWindow };
   store.timeline = [];
   syncUrlState();
   notify();
@@ -155,6 +181,9 @@ function appendLatestReport(report, winKey) {
       else break;
     }
   }
+  if (list.length > 2000) {
+    list.splice(0, list.length - 2000);
+  }
   store.reports = list;
 }
 
@@ -196,11 +225,23 @@ export async function refreshData(forceAll = false) {
 async function refreshOnce(forceAll) {
   const snapshotUser = store.user;
   const snapshotRoute = store.route;
-  const snapshotDeviceId = store.selectedDeviceId;
+  let snapshotDeviceId = store.selectedDeviceId;
+  const snapshotReportsWin = store.reportsWindow;
+  const snapshotTlWin = store.timelineWindow;
+  const snapshotTlCat = store.timelineCategory;
+  const snapshotIncFilter = store.incidentFilter;
+  const snapshotIncScope = store.incidentScope;
+  const snapshotSettingsTab = store.settingsTab;
   const isStale = () =>
     store.user !== snapshotUser ||
     store.route !== snapshotRoute ||
-    store.selectedDeviceId !== snapshotDeviceId;
+    store.selectedDeviceId !== snapshotDeviceId ||
+    store.reportsWindow !== snapshotReportsWin ||
+    store.timelineWindow !== snapshotTlWin ||
+    store.timelineCategory !== snapshotTlCat ||
+    store.incidentFilter !== snapshotIncFilter ||
+    store.incidentScope !== snapshotIncScope ||
+    store.settingsTab !== snapshotSettingsTab;
   const now = Date.now();
   const prevIntervalSec = getIntervalSeconds();
   // Slow metadata sync runs on a fixed 10s cadence (docs/GUI_API.md),
@@ -233,6 +274,11 @@ async function refreshOnce(forceAll) {
     if (store.selectedDeviceId && store.devices.length < 1000 &&
         !store.devices.some((d) => d.id === store.selectedDeviceId)) {
       store.selectedDeviceId = "";
+      snapshotDeviceId = "";
+      store.deviceDetail = null;
+      store.reports = [];
+      store.reportsMeta = { deviceId: "", window: store.reportsWindow };
+      store.timeline = [];
       try { localStorage.setItem(DEVICE_KEY, ""); } catch (_) {}
     }
 
@@ -240,7 +286,9 @@ async function refreshOnce(forceAll) {
 
     if (store.route === "overview") {
       if (activeId) {
-        if (forceAll || store.reports.length === 0) {
+        const needFullReports = forceAll || store.reports.length === 0 ||
+          store.reportsMeta.deviceId !== activeId || store.reportsMeta.window !== "15m";
+        if (needFullReports) {
           const since15m = windowSinceISO("15m");
           // Fetch newest-first so the limit keeps the recent end of the
           // window, then reverse back to chronological order for the store.
@@ -253,6 +301,7 @@ async function refreshOnce(forceAll) {
           store.deviceDetail = detail;
           syncDeviceInFleet(detail);
           store.reports = Array.isArray(reports) ? reports.reverse() : [];
+          store.reportsMeta = { deviceId: activeId, window: "15m" };
           store.timeline = Array.isArray(timeline) ? timeline.reverse() : [];
         } else {
           const detail = await api.getDevice(activeId);
@@ -272,7 +321,9 @@ async function refreshOnce(forceAll) {
         store.devices = fleet || [];
       }
     } else if (store.route === "metrics" && activeId) {
-      if (forceAll || store.reports.length === 0) {
+      const needFullReports = forceAll || store.reports.length === 0 ||
+        store.reportsMeta.deviceId !== activeId || store.reportsMeta.window !== store.reportsWindow;
+      if (needFullReports) {
         const since = windowSinceISO(store.reportsWindow);
         const [detail, reports] = await Promise.all([
           api.getDevice(activeId),
@@ -282,6 +333,7 @@ async function refreshOnce(forceAll) {
         store.deviceDetail = detail;
         syncDeviceInFleet(detail);
         store.reports = Array.isArray(reports) ? reports.reverse() : [];
+        store.reportsMeta = { deviceId: activeId, window: store.reportsWindow };
       } else {
         const detail = await api.getDevice(activeId);
         if (isStale()) return;

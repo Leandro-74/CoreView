@@ -48,7 +48,8 @@ function eventIcon(type) {
 }
 
 export function render(container) {
-  const dev = store.devices.find((d) => d.id === store.selectedDeviceId);
+  const dev = store.devices.find((d) => d.id === store.selectedDeviceId) ||
+    (store.deviceDetail?.id === store.selectedDeviceId ? store.deviceDetail : null);
   if (!dev) {
     const devices = store.devices || [];
     container.innerHTML = `
@@ -58,19 +59,27 @@ export function render(container) {
           <p class="page-subtitle">${esc(t("metrics.pick_device_desc"))}</p>
         </div>
       </div>
-      <div class="adw-group">
-        ${devices.map((d) => `
-          <button type="button" class="adw-row adw-row-interactive" data-tl-pick="${esc(d.id)}">
-            <div class="adw-row-main">
-              <div class="adw-row-title">
-                <span class="status-dot ${esc(d.contact_state)}"></span>
-                <span translate="no">${esc(d.name)}</span>
+      ${devices.length === 0 ? `
+        <div class="panel empty-state">
+          <div class="empty-icon">${icon("clock", "icon-lg")}</div>
+          <h2 class="empty-title">${esc(t("overview.empty_title"))}</h2>
+          <p class="empty-desc">${esc(t("overview.empty_desc"))}</p>
+        </div>
+      ` : `
+        <div class="adw-group">
+          ${devices.map((d) => `
+            <button type="button" class="adw-row adw-row-interactive" data-tl-pick="${esc(d.id)}">
+              <div class="adw-row-main">
+                <div class="adw-row-title">
+                  <span class="status-dot ${esc(d.contact_state)}"></span>
+                  <span translate="no">${esc(d.name)}</span>
+                </div>
+                <div class="adw-row-desc">${esc(safeT(`state.${d.contact_state}`, d.contact_state))}</div>
               </div>
-              <div class="adw-row-desc">${esc(safeT(`state.${d.contact_state}`, d.contact_state))}</div>
-            </div>
-          </button>
-        `).join("")}
-      </div>
+            </button>
+          `).join("")}
+        </div>
+      `}
     `;
     container.querySelectorAll("[data-tl-pick]").forEach((el) => {
       el.addEventListener("click", () => {

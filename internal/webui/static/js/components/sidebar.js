@@ -376,7 +376,9 @@ export function updateSidebarChrome(root) {
   }
   const pauseBtn = root.querySelector("#sync-pause-btn");
   if (pauseBtn) {
-    pauseBtn.title = store.paused ? t("sync.resume") : t("sync.pause");
+    const label = store.paused ? t("sync.resume") : t("sync.pause");
+    pauseBtn.title = label;
+    pauseBtn.setAttribute("aria-label", label);
     pauseBtn.innerHTML = icon(store.paused ? "play" : "pause", "icon-sm");
   }
 }

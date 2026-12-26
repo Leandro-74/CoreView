@@ -176,9 +176,16 @@ function renderDeviceDetail(container, { onNavigate }) {
 
   const rep = dev.latest_report;
   const reports = store.reports || [];
+  const sameBootTip = reports.length >= 2 &&
+    reports[reports.length - 1].boot_id === reports[reports.length - 2].boot_id;
+  const tipAt = reports.length
+    ? (reports[reports.length - 1].collected_at || reports[reports.length - 1].ingested_at)
+    : "";
   const rates = deriveNetworkRates(reports);
-  const lastRxRate = rates.rxPoints.length ? rates.rxPoints[rates.rxPoints.length - 1].value : null;
-  const lastTxRate = rates.txPoints.length ? rates.txPoints[rates.txPoints.length - 1].value : null;
+  const lastRx = rates.rxPoints[rates.rxPoints.length - 1];
+  const lastTx = rates.txPoints[rates.txPoints.length - 1];
+  const lastRxRate = sameBootTip && lastRx && lastRx.at === tipAt ? lastRx.value : null;
+  const lastTxRate = sameBootTip && lastTx && lastTx.at === tipAt ? lastTx.value : null;
   const recentEvents = [...(store.timeline || [])].reverse().slice(0, 5);
 
   const showCausePill = dev.cause && dev.cause !== "unknown";

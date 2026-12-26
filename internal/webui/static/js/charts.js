@@ -1,10 +1,18 @@
 import { esc, formatClock } from "./format.js";
 import { t } from "./i18n.js";
 
-// One AbortController per chart host: re-rendering a host aborts the
-// previous render's window listeners instead of leaking them (the
-// dashboard re-renders charts on every poll).
-const chartAbortByHost = new WeakMap();
+// One AbortController per mounted chart host: disposing/re-rendering
+// a host aborts prior window/stage listeners so polls never leak them.
+const activeCharts = new Map();
+
+export function disposeCharts(container) {
+  for (const [host, ctrl] of activeCharts) {
+    if (!container || container.contains(host) || !document.contains(host)) {
+      ctrl.abort();
+      activeCharts.delete(host);
+    }
+  }
+}
 
 // Series colors are interpolated into SVG attributes and style
 // strings; only allow plain CSS color values through.
@@ -23,8 +31,10 @@ export function deriveNetworkRates(reports) {
     const prev = reports[i - 1];
     const curr = reports[i];
     if (!prev || !curr || prev.boot_id !== curr.boot_id) continue;
-    const t0 = Date.parse(prev.ingested_at);
-    const t1 = Date.parse(curr.ingested_at);
+    const prevAt = prev.collected_at || prev.ingested_at;
+    const currAt = curr.collected_at || curr.ingested_at;
+    const t0 = Date.parse(prevAt);
+    const t1 = Date.parse(currAt);
     const dt = (t1 - t0) / 1000;
     if (!Number.isFinite(dt) || dt <= 0) continue;
 
@@ -33,14 +43,14 @@ export function deriveNetworkRates(reports) {
       typeof curr.network_rx_bytes === "number" &&
       curr.network_rx_bytes >= prev.network_rx_bytes
     ) {
-      rxPoints.push({ at: curr.ingested_at, value: (curr.network_rx_bytes - prev.network_rx_bytes) / dt });
+      rxPoints.push({ at: currAt, value: (curr.network_rx_bytes - prev.network_rx_bytes) / dt });
     }
     if (
       typeof prev.network_tx_bytes === "number" &&
       typeof curr.network_tx_bytes === "number" &&
       curr.network_tx_bytes >= prev.network_tx_bytes
     ) {
-      txPoints.push({ at: curr.ingested_at, value: (curr.network_tx_bytes - prev.network_tx_bytes) / dt });
+      txPoints.push({ at: currAt, value: (curr.network_tx_bytes - prev.network_tx_bytes) / dt });
     }
   }
   return { rxPoints, txPoints };
@@ -68,9 +78,9 @@ export function renderTimeSeriesChart(host, {
   emptyText,
   height = 178
 }) {
-  chartAbortByHost.get(host)?.abort();
+  activeCharts.get(host)?.abort();
   const controller = new AbortController();
-  chartAbortByHost.set(host, controller);
+  activeCharts.set(host, controller);
   const { signal } = controller;
 
   const validSeries = (series || []).map((s) => ({
@@ -292,17 +302,17 @@ export function renderTimeSeriesChart(host, {
     tooltip.classList.remove("is-visible");
   };
 
-  stage.addEventListener("mouseenter", measureRect, { passive: true });
-  stage.addEventListener("mousemove", (e) => onMove(e.clientX));
-  stage.addEventListener("mouseleave", onLeave);
+  stage.addEventListener("mouseenter", measureRect, { passive: true, signal });
+  stage.addEventListener("mousemove", (e) => onMove(e.clientX), { signal });
+  stage.addEventListener("mouseleave", onLeave, { signal });
   stage.addEventListener("touchstart", (e) => {
     measureRect();
     if (e.touches && e.touches[0]) onMove(e.touches[0].clientX);
-  }, { passive: true });
+  }, { passive: true, signal });
   stage.addEventListener("touchmove", (e) => {
     if (e.touches && e.touches[0]) onMove(e.touches[0].clientX);
-  }, { passive: true });
-  stage.addEventListener("touchend", onLeave);
-  stage.addEventListener("touchcancel", onLeave);
-  stage.addEventListener("pointercancel", onLeave);
+  }, { passive: true, signal });
+  stage.addEventListener("touchend", onLeave, { signal });
+  stage.addEventListener("touchcancel", onLeave, { signal });
+  stage.addEventListener("pointercancel", onLeave, { signal });
 }

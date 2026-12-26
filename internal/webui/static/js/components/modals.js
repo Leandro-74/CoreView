@@ -5,11 +5,15 @@ import { icon } from "../icons.js";
 import { renderQrSvg } from "../qr.js";
 import { showToast } from "./toast.js";
 
+let dialogController = null;
+
 function dialogEl() {
   return document.getElementById("app-dialog");
 }
 
 export function closeDialog() {
+  dialogController?.abort();
+  dialogController = null;
   const dlg = dialogEl();
   if (!dlg) return;
   if (dlg.open) dlg.close();
@@ -21,6 +25,10 @@ export function closeDialog() {
 function showDialogHtml(html, onMount) {
   const dlg = dialogEl();
   if (!dlg) return;
+  dialogController?.abort();
+  dialogController = new AbortController();
+  const { signal } = dialogController;
+
   dlg.innerHTML = html;
   const heading = dlg.querySelector(".dialog-title");
   if (heading) {
@@ -28,15 +36,19 @@ function showDialogHtml(html, onMount) {
     dlg.setAttribute("aria-labelledby", heading.id);
   }
   dlg.querySelectorAll("[data-dlg-close]").forEach((btn) => {
-    btn.addEventListener("click", closeDialog);
+    btn.addEventListener("click", closeDialog, { signal });
   });
   dlg.addEventListener("click", (e) => {
     if (e.target === dlg) closeDialog();
-  }, { once: true });
+  }, { signal });
   // Esc/native close bypasses closeDialog(); clear content either way.
-  dlg.addEventListener("close", () => { dlg.innerHTML = ""; }, { once: true });
+  dlg.addEventListener("close", () => {
+    dlg.innerHTML = "";
+    dialogController?.abort();
+    dialogController = null;
+  }, { signal });
   if (!dlg.open) dlg.showModal();
-  if (onMount) onMount(dlg);
+  if (onMount) onMount(dlg, signal);
 }
 
 function toLocalInputValue(date) {
@@ -45,6 +57,9 @@ function toLocalInputValue(date) {
 }
 
 export function openConfirmDialog({ title, body, confirmLabel, danger = true, onConfirm }) {
+  const hasUnknownDevice = Boolean(initial.device_id) &&
+    !(devices || []).some((d) => d.id === initial.device_id);
+
   showDialogHtml(`
     <div class="dialog-head">
       <h2 class="dialog-title">${esc(title)}</h2>
@@ -93,6 +108,9 @@ export function openIncidentWindowDialog({ mode, incident, onDone }) {
 
   let activeMins = presets[1].mins;
   const defaultUntil = new Date(Date.now() + activeMins * 60000);
+
+  const hasUnknownDevice = Boolean(initial.device_id) &&
+    !(devices || []).some((d) => d.id === initial.device_id);
 
   showDialogHtml(`
     <div class="dialog-head">
@@ -210,6 +228,9 @@ export function openRuleDialog({ rule, devices, onDone }) {
     enabled: true
   };
 
+  const hasUnknownDevice = Boolean(initial.device_id) &&
+    !(devices || []).some((d) => d.id === initial.device_id);
+
   showDialogHtml(`
     <div class="dialog-head">
       <h2 class="dialog-title">${esc(isEdit ? t("rules.edit") : t("rules.new"))}</h2>
@@ -244,6 +265,7 @@ export function openRuleDialog({ rule, devices, onDone }) {
           <label class="field-label" for="rule-device">${esc(t("rules.field.device"))}</label>
           <select class="select" id="rule-device" name="device_id">
             <option value="" ${!initial.device_id ? "selected" : ""}>${esc(t("rules.all_devices"))}</option>
+            ${hasUnknownDevice ? `<option value="${esc(initial.device_id)}" selected>${esc(initial.device_id)}</option>` : ""}
             ${(devices || []).map((d) => `
               <option value="${esc(d.id)}" ${initial.device_id === d.id ? "selected" : ""}>${esc(d.name)}</option>
             `).join("")}
@@ -384,7 +406,10 @@ export async function openEnrollDialog({ onDone } = {}) {
   };
 
   const renderLoading = () => {
-    showDialogHtml(`
+    const hasUnknownDevice = Boolean(initial.device_id) &&
+    !(devices || []).some((d) => d.id === initial.device_id);
+
+  showDialogHtml(`
       <div class="dialog-head">
         <h2 class="dialog-title">${esc(t("enroll.title"))}</h2>
         <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
@@ -424,7 +449,10 @@ export async function openEnrollDialog({ onDone } = {}) {
       const winCmd = `$env:COREVIEW_ENROLL_CODE='${data.code}'; .\\coreview-agent.exe enroll -server ${origin}`;
       let activeOs = "linux";
 
-      showDialogHtml(`
+      const hasUnknownDevice = Boolean(initial.device_id) &&
+    !(devices || []).some((d) => d.id === initial.device_id);
+
+  showDialogHtml(`
         <div class="dialog-head">
           <h2 class="dialog-title">${esc(t("enroll.title"))}</h2>
           <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
@@ -513,7 +541,10 @@ export async function openEnrollDialog({ onDone } = {}) {
     } catch (err) {
       dlgEl?.removeEventListener("close", onClose);
       if (cancelled) return;
-      showDialogHtml(`
+      const hasUnknownDevice = Boolean(initial.device_id) &&
+    !(devices || []).some((d) => d.id === initial.device_id);
+
+  showDialogHtml(`
         <div class="dialog-head">
           <h2 class="dialog-title">${esc(t("enroll.title"))}</h2>
           <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>

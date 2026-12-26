@@ -46,7 +46,8 @@ function renderDeviceChooser(container, title, desc) {
 }
 
 export function render(container) {
-  const dev = store.devices.find((d) => d.id === store.selectedDeviceId);
+  const dev = store.devices.find((d) => d.id === store.selectedDeviceId) ||
+    (store.deviceDetail?.id === store.selectedDeviceId ? store.deviceDetail : null);
   if (!dev) {
     renderDeviceChooser(container, t("metrics.pick_device"), t("metrics.pick_device_desc"));
     return;

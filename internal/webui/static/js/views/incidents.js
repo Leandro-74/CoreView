@@ -123,6 +123,7 @@ export function render(container, { onNavigate }) {
   container.querySelectorAll("[data-ack]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       btn.disabled = true;
+      btn.dataset.busy = "true";
       try {
         await api.ackIncident(btn.dataset.ack);
         showToast(t("incidents.acked"), "success");
@@ -130,6 +131,8 @@ export function render(container, { onNavigate }) {
       } catch (err) {
         showToast(err.message || t("common.unknown_error"), "error");
         btn.disabled = false;
+      } finally {
+        delete btn.dataset.busy;
       }
     });
   });

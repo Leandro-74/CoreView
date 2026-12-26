@@ -1,13 +1,14 @@
 import { api, setUnauthorizedHandler } from "./api.js";
+import { disposeCharts } from "./charts.js";
 import { closePopover, renderSidebarShell, updateSidebarChrome } from "./components/sidebar.js";
 import { showToast } from "./components/toast.js";
 import { esc } from "./format.js";
 import { getLang, t } from "./i18n.js";
 import {
   refreshData,
+  resetStore,
   routeHref,
   schedulePoll,
-  setSelectedDevice,
   stopPolling,
   store,
   subscribe
@@ -88,11 +89,21 @@ function applyHashState() {
     store.settingsTab = tab && VALID_SETTINGS_TAB.has(tab) ? tab : "appearance";
   }
 
+  const routesWithDevice = store.route === "overview" || store.route === "metrics" ||
+    store.route === "timeline" || store.route === "incidents";
+  let nextDev = store.selectedDeviceId;
   if (params.has("device")) {
-    const dev = params.get("device") || "";
-    if (dev !== store.selectedDeviceId) {
-      setSelectedDevice(dev);
-    }
+    nextDev = params.get("device") || "";
+  } else if (routesWithDevice && window.location.hash) {
+    nextDev = "";
+  }
+  if (nextDev !== store.selectedDeviceId) {
+    store.selectedDeviceId = nextDev;
+    try { localStorage.setItem("coreview.selectedDeviceId", nextDev); } catch (_) {}
+    store.deviceDetail = null;
+    store.reports = [];
+    store.reportsMeta = { deviceId: "", window: store.reportsWindow };
+    store.timeline = [];
   }
 }
 
@@ -119,11 +130,12 @@ function openEnrollModal() {
 }
 
 async function handleLogout() {
+  viewModules?.modals?.closeDialog?.();
   stopPolling();
   try {
     await api.logout();
   } catch (_) {}
-  store.user = null;
+  resetStore();
   shellMounted = false;
   await bootstrap();
 }
@@ -153,13 +165,21 @@ function renderCurrentView(routeChanged = false) {
   if (!mod) return;
 
   // Polls re-render the view every report interval; preserve keyboard
-  // focus (and skip the render entirely while the user is typing in a
-  // text field) so focus does not fall back to <body> every second.
+  // focus, active text selection, hovered chart tooltips, and busy
+  // buttons so background ticks never interrupt interaction.
   const active = document.activeElement;
   const activeInView = Boolean(active && viewHost.contains(active));
-  if (!routeChanged && activeInView &&
-      (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
-    return;
+  if (!routeChanged) {
+    if (activeInView && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) {
+      return;
+    }
+    const sel = window.getSelection?.();
+    if (sel && !sel.isCollapsed && sel.anchorNode && viewHost.contains(sel.anchorNode)) {
+      return;
+    }
+    if (viewHost.querySelector(".chart-tooltip.is-visible") || viewHost.querySelector('[data-busy="true"]')) {
+      return;
+    }
   }
   const focusId = activeInView && active.id ? active.id : "";
   let selStart = null;
@@ -171,6 +191,7 @@ function renderCurrentView(routeChanged = false) {
     } catch (_) {}
   }
 
+  disposeCharts(viewHost);
   if (typeof mod.render === "function") {
     mod.render(viewHost, {
       routeChanged,
@@ -242,7 +263,8 @@ async function bootstrap() {
 
 setUnauthorizedHandler(() => {
   if (store.user) {
-    store.user = null;
+    viewModules?.modals?.closeDialog?.();
+    resetStore();
     bootstrap();
   }
 });
@@ -251,8 +273,9 @@ window.addEventListener("hashchange", () => {
   if (!store.user) return;
   const prevRoute = store.route;
   const prevTab = store.settingsTab;
+  const prevDev = store.selectedDeviceId;
   applyHashState();
-  const changed = prevRoute !== store.route || prevTab !== store.settingsTab;
+  const changed = prevRoute !== store.route || prevTab !== store.settingsTab || prevDev !== store.selectedDeviceId;
   renderCurrentView(changed);
   refreshData(true);
 });
