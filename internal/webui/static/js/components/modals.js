@@ -11,7 +11,11 @@ function dialogEl() {
 
 export function closeDialog() {
   const dlg = dialogEl();
-  if (dlg && dlg.open) dlg.close();
+  if (!dlg) return;
+  if (dlg.open) dlg.close();
+  // Dialog content can hold secrets (enrollment codes); never leave
+  // it in the DOM after close.
+  dlg.innerHTML = "";
 }
 
 function showDialogHtml(html, onMount) {
@@ -29,6 +33,8 @@ function showDialogHtml(html, onMount) {
   dlg.addEventListener("click", (e) => {
     if (e.target === dlg) closeDialog();
   }, { once: true });
+  // Esc/native close bypasses closeDialog(); clear content either way.
+  dlg.addEventListener("close", () => { dlg.innerHTML = ""; }, { once: true });
   if (!dlg.open) dlg.showModal();
   if (onMount) onMount(dlg);
 }
