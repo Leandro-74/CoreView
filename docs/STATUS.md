@@ -65,6 +65,7 @@ pushed). The current system for this session is Arch Linux.
 
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
+| Arch Linux + Windows notebook + Linux ARM64 VPS + GitHub Actions | release packaging (#14) (2026-12-26) | `scripts/release.sh v0.1.0` matrix (linux/amd64, linux/arm64, windows/amd64) with `sha256sum -c` pass and version-stamped binaries; extracted linux/amd64 archive smoke (server+agent loopback) on this host; linux/arm64 archive smoke on the ARM64 VPS over SSH (enroll + online device); CI workflow green on GitHub (vet, race tests, Windows cross-build/vet, JS syntax, Docker image build); tag `v0.1.0` published via release workflow with 3 archives + `SHA256SUMS` assets and GHCR image tags `v0.1.0`/`latest`; downloaded release asset re-verified against published `SHA256SUMS` | Pass. v0.1.0 is checksummed but **unsigned**: no GPG key is configured yet (workflow signs `SHA256SUMS` when `COREVIEW_GPG_PRIVATE_KEY` secret + `COREVIEW_GPG_KEY_ID` var are set); first Docker push attempt was denied by GHCR and succeeded after splitting workflow jobs (`03aa926`) |
 | Arch Linux + Windows notebook | agent service install (#9) (2026-12-26) | `go vet ./...`, `go test -count=1 ./...`, Windows cross-vet/build; Linux per-user systemd end-to-end on the Arch dev host (install → `active (enabled)` → signed reports flowing under the sandboxed unit → uninstall → `not installed`; `systemd-analyze verify` clean; binary/data under `/tmp` correctly fails with 226/NAMESPACE under `PrivateTmp`); Windows SCM end-to-end on the test notebook over SSH (enroll into `ProgramData`, install → Running/Automatic delayed start, CLI status `running`, `agent.log` present, device online with flowing reports, uninstall → absent, double install/uninstall idempotent) | Pass on both platforms. The first Windows attempt exposed that `mgr.CreateService` ignores `Config.BinaryPathName` (service created without arguments exited immediately); fixed by passing run arguments explicitly (`15e742f`) and re-verified. System-wide Linux unit install path is unit-tested with a stubbed systemctl (requires root; per-user path verified live) |
 | Arch Linux | docs alignment (#25) (2026-12-26) | grep sweep of README pair and `docs/` for stale password/JSON claims; independent re-verification of #20–#24: `go vet ./...`, `go test -count=1 ./...`, `go test -race` on server/store/agent/notify/report, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `node --check` on all WebUI JS, i18n parity (305 keys per locale), QR `zbarimg` decode of 4 payloads | README pair now states the current password policy (8–256 runes with upper/lower/digit/special, maintainer decision kept); `GUI_API.md` documents strict `Content-Type: application/json` single-object bodies and the password-change policy; all re-verification checks pass and no #20–#24 regressions were found |
 | Arch Linux | `f93c303` (2026-12-26) | `go vet ./...`, `go test -race -count=1 ./...` (all packages), `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `node --check` on all WebUI JS modules, static UI detector scan, live browser verification on `127.0.0.1:18080` (setup + settings 8-char password rules, Add Device & New Rule inside+backdrop clicks, 0 console errors, 0 HTTP 5xx), and `coreview-agent` loopback enroll + 1 s ingest run | All Go checks (`vet`, `test -race -count=1`, Windows cross-vet and cross-build), JS syntax checks, detector scan, browser checks, and loopback smoke run pass |
@@ -94,14 +95,22 @@ Windows Verification row).
   Service (SCM-managed, delayed automatic start), both idempotent;
   verified end-to-end on Arch Linux (per-user unit) and on the
   Windows notebook over SSH (see Verification).
+- Release packaging (#14) is complete on `main` with release
+  `v0.1.0` published: matrix archives with SHA-256 checksums,
+  optional GPG detached signatures (not yet keyed), systemd unit +
+  Docker Compose server deployment options (`docs/DEPLOYMENT.md`),
+  and CI/release GitHub workflows. No silent auto-update.
 - Research synthesis and external cross-checks remain recorded in
   `docs/RESEARCH.md`.
 
 ## Next steps
 
 - Work the remaining roadmap parts (see `docs/ROADMAP.md` for
-  dependencies and file ownership): release packaging #14; Android
-  #15 as a later phase.
+  dependencies and file ownership): Android #15 as a later phase.
+  Remaining polish from this line of work: publish the maintainer
+  GPG signing key (fingerprint + CI secrets) so future releases are
+  signed, and extend the dashboard beyond current list caps
+  (pagination).
 - Run the prototype spikes listed in `docs/RESEARCH.md` before fixing
   exact numbers (timers, thresholds, footprint), as called out in the
   accepted ADRs and the #6 contract defaults.
