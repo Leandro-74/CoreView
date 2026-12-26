@@ -11,6 +11,8 @@ export function setUnauthorizedHandler(fn) {
   unauthorizedHandler = fn;
 }
 
+const REQUEST_TIMEOUT_MS = 30000;
+
 async function request(method, path, body, opts = {}) {
   const headers = {
     "X-CoreView-Request": "1"
@@ -18,7 +20,11 @@ async function request(method, path, body, opts = {}) {
   const init = {
     method,
     headers,
-    credentials: "same-origin"
+    credentials: "same-origin",
+    // A hung request must not wedge login or polling forever.
+    signal: typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      : undefined
   };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
