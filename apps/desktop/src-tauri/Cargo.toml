@@ -1,0 +1,27 @@
+[package]
+name = "coreview-desktop"
+version = "0.1.0"
+description = "CoreView desktop companion app for Linux and Windows"
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+name = "coreview_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+dirs = "6"
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "windows-native"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-opener = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
