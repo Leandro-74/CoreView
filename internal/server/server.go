@@ -277,9 +277,17 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid enrollment")
 		return
 	}
-	dev, err := s.cfg.Store.RedeemEnrollment(
-		protocol.HashSecret(req.Code), name, req.PublicKeyB64, protocol.Fingerprint(pub))
+	deviceClass := strings.TrimSpace(req.DeviceClass)
+	if deviceClass != "" && !store.ValidDeviceClass(deviceClass) {
+		writeError(w, http.StatusBadRequest, "invalid device class")
+		return
+	}
+	dev, err := s.cfg.Store.RedeemEnrollmentWithClass(
+		protocol.HashSecret(req.Code), name, req.PublicKeyB64, protocol.Fingerprint(pub), deviceClass)
 	switch {
+	case errors.Is(err, store.ErrInvalidDeviceClass):
+		writeError(w, http.StatusBadRequest, "invalid device class")
+		return
 	case errors.Is(err, store.ErrEnrollmentBad):
 		writeError(w, http.StatusUnauthorized, "invalid enrollment")
 		return
@@ -297,9 +305,9 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	s.cfg.Logger.Info("device enrolled", "device_id", dev.ID, "fingerprint", dev.Fingerprint)
+	s.cfg.Logger.Info("device enrolled", "device_id", dev.ID, "fingerprint", dev.Fingerprint, "device_class", dev.DeviceClass)
 	writeJSON(w, http.StatusCreated, protocol.EnrollResponse{
-		DeviceID: dev.ID, Fingerprint: dev.Fingerprint, IntervalSeconds: interval,
+		DeviceID: dev.ID, Fingerprint: dev.Fingerprint, IntervalSeconds: interval, DeviceClass: dev.DeviceClass,
 	})
 }
 

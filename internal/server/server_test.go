@@ -411,3 +411,74 @@ func TestPutDeviceClass(t *testing.T) {
 		t.Fatalf("unknown device = %d, want 404", resp.StatusCode)
 	}
 }
+
+func TestEnrollWithDeviceClass(t *testing.T) {
+	_, ts := setup(t)
+
+	enrollReq := func(code, name, deviceClass string) *http.Response {
+		t.Helper()
+		pub, priv, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pubB64 := protocol.EncodePublicKey(pub)
+		body, _ := json.Marshal(protocol.EnrollRequest{
+			Code:         code,
+			DeviceName:   name,
+			PublicKeyB64: pubB64,
+			SignatureB64: protocol.SignEnroll(priv, code, name, pubB64),
+			DeviceClass:  deviceClass,
+		})
+		resp, err := http.Post(ts.URL+"/api/v1/enroll", "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	// Valid android_economical hint assigns mobile thresholds immediately.
+	ecoCode := createCode(t, ts)
+	resp := enrollReq(ecoCode, "phone-eco", store.DeviceClassAndroidEconomical)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("enroll android_economical = %d, want 201", resp.StatusCode)
+	}
+	var outEco protocol.EnrollResponse
+	_ = json.NewDecoder(resp.Body).Decode(&outEco)
+	resp.Body.Close()
+	if outEco.DeviceClass != store.DeviceClassAndroidEconomical {
+		t.Fatalf("enroll response device_class = %q, want %q", outEco.DeviceClass, store.DeviceClassAndroidEconomical)
+	}
+	var dev deviceStateView
+	getResp := adminDo(t, ts, http.MethodGet, "/api/v1/devices/"+outEco.DeviceID, nil)
+	if getResp.StatusCode != http.StatusOK {
+		t.Fatalf("get device = %d, want 200", getResp.StatusCode)
+	}
+	_ = json.NewDecoder(getResp.Body).Decode(&dev)
+	getResp.Body.Close()
+	if dev.DeviceClass != store.DeviceClassAndroidEconomical {
+		t.Fatalf("stored device_class = %q, want %q", dev.DeviceClass, store.DeviceClassAndroidEconomical)
+	}
+	if dev.Thresholds.LateAfterSeconds != 2700 ||
+		dev.Thresholds.UnresponsiveAfterSeconds != 14400 ||
+		dev.Thresholds.AlertAfterSeconds != 86400 {
+		t.Fatalf("android_economical thresholds = %+v, want 2700/14400/86400", dev.Thresholds)
+	}
+
+	// Invalid device_class returns 400 without consuming the pairing code.
+	fgsCode := createCode(t, ts)
+	badResp := enrollReq(fgsCode, "phone-fgs", "toaster")
+	badResp.Body.Close()
+	if badResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid device_class = %d, want 400", badResp.StatusCode)
+	}
+	goodResp := enrollReq(fgsCode, "phone-fgs", store.DeviceClassAndroidFGS)
+	if goodResp.StatusCode != http.StatusCreated {
+		t.Fatalf("reuse code after 400 = %d, want 201", goodResp.StatusCode)
+	}
+	var outFGS protocol.EnrollResponse
+	_ = json.NewDecoder(goodResp.Body).Decode(&outFGS)
+	goodResp.Body.Close()
+	if outFGS.DeviceClass != store.DeviceClassAndroidFGS {
+		t.Fatalf("fgs response device_class = %q, want %q", outFGS.DeviceClass, store.DeviceClassAndroidFGS)
+	}
+}

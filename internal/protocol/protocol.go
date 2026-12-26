@@ -116,12 +116,14 @@ type EnrollRequest struct {
 	DeviceName   string `json:"device_name"`
 	PublicKeyB64 string `json:"public_key_b64"`
 	SignatureB64 string `json:"signature_b64"`
+	DeviceClass  string `json:"device_class,omitempty"`
 }
 
 type EnrollResponse struct {
 	DeviceID        string `json:"device_id"`
 	Fingerprint     string `json:"fingerprint"`
 	IntervalSeconds int    `json:"interval_seconds"`
+	DeviceClass     string `json:"device_class,omitempty"`
 }
 
 func CanonicalEnrollMessage(code, deviceName, publicKeyB64 string) []byte {

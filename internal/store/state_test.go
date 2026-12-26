@@ -34,6 +34,44 @@ func TestDeviceClassDefaultAndSet(t *testing.T) {
 	}
 }
 
+func TestRedeemEnrollmentWithClass(t *testing.T) {
+	s := openTemp(t)
+	if _, _, err := s.CreateEnrollment(protocol.HashSecret("code-bad"), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RedeemEnrollmentWithClass(protocol.HashSecret("code-bad"), "dev", "pk-1", "fp-1", "router"); err != ErrInvalidDeviceClass {
+		t.Fatalf("invalid class err = %v, want ErrInvalidDeviceClass", err)
+	}
+	// Pairing code must remain unconsumed after ErrInvalidDeviceClass.
+	devFGS, err := s.RedeemEnrollmentWithClass(protocol.HashSecret("code-bad"), "phone-fgs", "pk-1", "fp-1", DeviceClassAndroidFGS)
+	if err != nil {
+		t.Fatalf("retry valid class failed: %v", err)
+	}
+	if devFGS.DeviceClass != DeviceClassAndroidFGS {
+		t.Fatalf("devFGS.DeviceClass = %q, want %q", devFGS.DeviceClass, DeviceClassAndroidFGS)
+	}
+	gotFGS, err := s.GetDevice(devFGS.ID)
+	if err != nil || gotFGS.DeviceClass != DeviceClassAndroidFGS {
+		t.Fatalf("stored device_class = %q, err=%v", gotFGS.DeviceClass, err)
+	}
+
+	if _, _, err := s.CreateEnrollment(protocol.HashSecret("code-eco"), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	devEco, err := s.RedeemEnrollmentWithClass(protocol.HashSecret("code-eco"), "phone-eco", "pk-2", "fp-2", DeviceClassAndroidEconomical)
+	if err != nil || devEco.DeviceClass != DeviceClassAndroidEconomical {
+		t.Fatalf("devEco = %+v, err=%v", devEco, err)
+	}
+
+	if _, _, err := s.CreateEnrollment(protocol.HashSecret("code-def"), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	devDef, err := s.RedeemEnrollmentWithClass(protocol.HashSecret("code-def"), "laptop", "pk-3", "fp-3", "")
+	if err != nil || devDef.DeviceClass != DefaultDeviceClass {
+		t.Fatalf("devDef = %+v, err=%v", devDef, err)
+	}
+}
+
 func TestStoredEventsRoundTripIdempotent(t *testing.T) {
 	s := openTemp(t)
 	dev := enrollTestDevice(t, s, "code-events", "srv")

@@ -25,7 +25,9 @@ var (
 	ErrInvalidMaintenanceWindow = errors.New("invalid maintenance window")
 )
 
-func validDeviceClass(class string) bool {
+// ValidDeviceClass reports whether class is one of the contracted
+// device_class profiles.
+func ValidDeviceClass(class string) bool {
 	switch class {
 	case DeviceClassServer, DeviceClassNotebookDesktop,
 		DeviceClassAndroidEconomical, DeviceClassAndroidFGS:
@@ -37,7 +39,7 @@ func validDeviceClass(class string) bool {
 // SetDeviceClass assigns a contracted device profile. Unknown
 // devices return ErrNotFound.
 func (s *Store) SetDeviceClass(deviceID, class string) error {
-	if !validDeviceClass(class) {
+	if !ValidDeviceClass(class) {
 		return ErrInvalidDeviceClass
 	}
 	res, err := s.db.Exec(

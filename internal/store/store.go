@@ -480,9 +480,26 @@ func (s *Store) CreateEnrollment(codeHash string, ttl time.Duration) (id string,
 }
 
 // RedeemEnrollment atomically consumes a pairing code and creates the
-// device. Returns ErrEnrollmentBad for unknown/used/expired codes and
-// ErrDuplicateKey if the public key is already registered.
+// device with the default device_class. Returns ErrEnrollmentBad for
+// unknown/used/expired codes and ErrDuplicateKey if the public key is
+// already registered.
 func (s *Store) RedeemEnrollment(codeHash, name, publicKeyB64, fingerprint string) (Device, error) {
+	return s.RedeemEnrollmentWithClass(codeHash, name, publicKeyB64, fingerprint, DefaultDeviceClass)
+}
+
+// RedeemEnrollmentWithClass atomically consumes a pairing code and
+// creates the device with the validated deviceClass (or
+// DefaultDeviceClass when empty). Invalid classes return
+// ErrInvalidDeviceClass before consuming the pairing code.
+func (s *Store) RedeemEnrollmentWithClass(codeHash, name, publicKeyB64, fingerprint, deviceClass string) (Device, error) {
+	deviceClass = strings.TrimSpace(deviceClass)
+	if deviceClass == "" {
+		deviceClass = DefaultDeviceClass
+	}
+	if !ValidDeviceClass(deviceClass) {
+		return Device{}, ErrInvalidDeviceClass
+	}
+
 	now := time.Now().UTC()
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -511,9 +528,9 @@ func (s *Store) RedeemEnrollment(codeHash, name, publicKeyB64, fingerprint strin
 
 	deviceID := uuid.NewString()
 	if _, err := tx.Exec(
-		`INSERT INTO devices(id, name, public_key_b64, fingerprint, created_at)
-		 VALUES(?, ?, ?, ?, ?)`,
-		deviceID, name, publicKeyB64, fingerprint, fmtTime(now)); err != nil {
+		`INSERT INTO devices(id, name, public_key_b64, fingerprint, device_class, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?)`,
+		deviceID, name, publicKeyB64, fingerprint, deviceClass, fmtTime(now)); err != nil {
 		if isUniqueConstraintErr(err) {
 			return Device{}, ErrDuplicateKey
 		}
@@ -529,7 +546,7 @@ func (s *Store) RedeemEnrollment(codeHash, name, publicKeyB64, fingerprint strin
 	}
 	return Device{
 		ID: deviceID, Name: name, PublicKeyB64: publicKeyB64,
-		Fingerprint: fingerprint, DeviceClass: DefaultDeviceClass, CreatedAt: now,
+		Fingerprint: fingerprint, DeviceClass: deviceClass, CreatedAt: now,
 	}, nil
 }
 
