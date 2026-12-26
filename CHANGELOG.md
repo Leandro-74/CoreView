@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
 ### Added
 
 - Repository skeleton: README pair (EN/pt-BR), project `AGENTS.md`,
@@ -81,6 +83,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installers bundling `coreview-agent` as a sidecar, plus Android APK
   release artifacts with optional release signing and SHA-256
   checksums (#32).
+- Automated Linux VPS installer script (`scripts/install-vps.sh`),
+  bundled inside Linux release archives and published as a standalone
+  release asset with SHA-256 verification, automatic token generation,
+  optional TLS-proxy/Tailscale flags, and backup-safe upgrades (#33).
 
 ### Fixed
 

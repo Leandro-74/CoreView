@@ -5,7 +5,7 @@ use std::net::IpAddr;
 use std::time::Duration;
 use url::Url;
 
-const USER_AGENT: &str = "CoreView-Desktop/0.1.0";
+const USER_AGENT: &str = "CoreView-Desktop/0.2.0";
 const TIMEOUT_SECS: u64 = 15;
 
 #[derive(Debug, Clone, Serialize)]
