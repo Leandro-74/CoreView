@@ -107,16 +107,17 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("POST /api/v1/admin/devices/{id}/revoke", s.adminOnly(http.HandlerFunc(s.handleRevokeDevice)))
 	s.mux.Handle("GET /api/v1/admin/settings", s.adminOnly(http.HandlerFunc(s.handleGetSettings)))
 	s.mux.Handle("PUT /api/v1/admin/settings", s.adminOnly(http.HandlerFunc(s.handlePutSettings)))
-	s.mux.Handle("GET /api/v1/devices", s.adminOnly(http.HandlerFunc(s.handleReadDevices)))
-	s.mux.Handle("GET /api/v1/devices/{id}", s.adminOnly(http.HandlerFunc(s.handleReadDevice)))
-	s.mux.Handle("GET /api/v1/devices/{id}/reports", s.adminOnly(http.HandlerFunc(s.handleReadReports)))
-	s.mux.Handle("GET /api/v1/devices/{id}/timeline", s.adminOnly(http.HandlerFunc(s.handleReadTimeline)))
+	s.mux.Handle("GET /api/v1/devices", s.viewerOrAdmin(http.HandlerFunc(s.handleReadDevices)))
+	s.mux.Handle("GET /api/v1/devices/{id}", s.viewerOrAdmin(http.HandlerFunc(s.handleReadDevice)))
+	s.mux.Handle("GET /api/v1/devices/{id}/reports", s.viewerOrAdmin(http.HandlerFunc(s.handleReadReports)))
+	s.mux.Handle("GET /api/v1/devices/{id}/timeline", s.viewerOrAdmin(http.HandlerFunc(s.handleReadTimeline)))
+	s.mux.Handle("GET /api/v1/viewer/config", s.viewerOrAdmin(http.HandlerFunc(s.handleViewerConfig)))
 	s.mux.Handle("GET /api/v1/alert-rules", s.adminOnly(http.HandlerFunc(s.handleListRules)))
 	s.mux.Handle("POST /api/v1/alert-rules", s.adminOnly(http.HandlerFunc(s.handleCreateRule)))
 	s.mux.Handle("PUT /api/v1/alert-rules/{id}", s.adminOnly(http.HandlerFunc(s.handleUpdateRule)))
 	s.mux.Handle("DELETE /api/v1/alert-rules/{id}", s.adminOnly(http.HandlerFunc(s.handleDeleteRule)))
-	s.mux.Handle("GET /api/v1/incidents", s.adminOnly(http.HandlerFunc(s.handleListIncidents)))
-	s.mux.Handle("GET /api/v1/incidents/{id}", s.adminOnly(http.HandlerFunc(s.handleGetIncident)))
+	s.mux.Handle("GET /api/v1/incidents", s.viewerOrAdmin(http.HandlerFunc(s.handleListIncidents)))
+	s.mux.Handle("GET /api/v1/incidents/{id}", s.viewerOrAdmin(http.HandlerFunc(s.handleGetIncident)))
 	s.mux.Handle("POST /api/v1/incidents/{id}/ack", s.adminOnly(http.HandlerFunc(s.handleAckIncident)))
 	s.mux.Handle("POST /api/v1/incidents/{id}/snooze", s.adminOnly(http.HandlerFunc(s.handleSnoozeIncident)))
 	s.mux.Handle("POST /api/v1/incidents/{id}/silence", s.adminOnly(http.HandlerFunc(s.handleSilenceIncident)))
@@ -127,7 +128,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/v1/auth/status", s.handleAuthStatus)
 	s.mux.HandleFunc("POST /api/v1/auth/setup", s.handleSetup)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
-	s.mux.Handle("POST /api/v1/auth/logout", s.requireRequestHeader(http.HandlerFunc(s.handleLogout)))
+	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)
 	s.mux.Handle("POST /api/v1/auth/password", s.requireRequestHeader(http.HandlerFunc(s.handlePasswordChange)))
 	s.mux.Handle("/", webui.Handler())
@@ -181,10 +182,10 @@ func (s *Server) requireRequestHeader(next http.Handler) http.Handler {
 }
 
 // adminOnly accepts either the bearer service token (scripts/API)
-// or a browser session cookie (#13). Session-authenticated
+// or an admin-scoped browser session cookie (#13). Session-authenticated
 // mutations additionally require X-CoreView-Request: 1 as a CSRF
 // defense-in-depth header (bearer requests are exempt: they are
-// not ambient browser credentials).
+// not ambient browser credentials). Viewer sessions receive 403.
 func (s *Server) adminOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.limiter.allow("admin:"+remoteIP(r), adminRatePerMinute, time.Minute) {
@@ -195,12 +196,50 @@ func (s *Server) adminOnly(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if _, ok := s.sessionPrincipal(r); ok {
+		if su, ok := s.sessionPrincipal(r); ok {
+			if su.Session.Scope != store.SessionScopeAdmin {
+				writeError(w, http.StatusForbidden, "admin access required")
+				return
+			}
 			if r.Method != http.MethodGet && r.Method != http.MethodHead &&
 				r.Header.Get("X-CoreView-Request") != "1" {
 				writeError(w, http.StatusForbidden, "forbidden")
 				return
 			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		if _, _, ok := s.viewerBearerPrincipal(r); ok {
+			writeError(w, http.StatusForbidden, "admin access required")
+			return
+		}
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+	})
+}
+
+// viewerOrAdmin guards read-only monitoring endpoints: GET/HEAD only,
+// accessible to the service bearer token, viewer bearer sessions, or
+// browser session cookies.
+func (s *Server) viewerOrAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.limiter.allow("admin:"+remoteIP(r), adminRatePerMinute, time.Minute) {
+			writeError(w, http.StatusTooManyRequests, "rate limited")
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			writeError(w, http.StatusForbidden, "forbidden")
+			return
+		}
+		if s.bearerValid(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if _, _, ok := s.viewerBearerPrincipal(r); ok {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if _, ok := s.sessionPrincipal(r); ok {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -454,6 +493,10 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, protocol.Settings{ReportIntervalSeconds: interval})
+}
+
+func (s *Server) handleViewerConfig(w http.ResponseWriter, r *http.Request) {
+	s.handleGetSettings(w, r)
 }
 
 func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {

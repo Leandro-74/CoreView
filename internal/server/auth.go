@@ -25,14 +25,16 @@ import (
 // with server-side sessions. Agent credentials are untouched.
 
 const (
-	sessionCookieName  = "coreview_session"
-	sessionAbsoluteTTL = 7 * 24 * time.Hour
-	sessionIdleTTL     = 24 * time.Hour
-	minPasswordChars   = 8
-	maxPasswordChars   = 256
-	loginIPLimit       = 10 // per minute
-	loginUserLimit     = 5  // per minute
-	setupIPLimit       = 10 // per minute
+	sessionCookieName        = "coreview_session"
+	sessionAbsoluteTTL       = 7 * 24 * time.Hour
+	sessionIdleTTL           = 24 * time.Hour
+	viewerSessionAbsoluteTTL = 30 * 24 * time.Hour
+	viewerSessionIdleTTL     = 7 * 24 * time.Hour
+	minPasswordChars         = 8
+	maxPasswordChars         = 256
+	loginIPLimit             = 10 // per minute
+	loginUserLimit           = 5  // per minute
+	setupIPLimit             = 10 // per minute
 
 	argonTime    = 2
 	argonMemory  = 19 * 1024 // KiB (19 MiB, OWASP floor profile)
@@ -162,27 +164,56 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// createSessionToken mints a token, persists only its hash, sets
-// the cookie, and returns the hash (for rotation bookkeeping).
-func (s *Server) createSessionToken(w http.ResponseWriter, r *http.Request, userID string) (string, error) {
+// createSession mints a token, persists only its hash with the given
+// scope, sets the browser cookie for admin sessions, and returns the
+// plaintext token only for viewer sessions (opaque bearer token for
+// client apps), along with its hash and expiry.
+func (s *Server) createSession(w http.ResponseWriter, r *http.Request, userID, scope string) (string, string, time.Time, error) {
+	if scope == "" {
+		scope = store.SessionScopeAdmin
+	}
 	token, hash, err := newSessionToken()
 	if err != nil {
-		return "", err
+		return "", "", time.Time{}, err
 	}
 	now := s.cfg.Now().UTC()
-	expires := now.Add(sessionAbsoluteTTL)
+	ttl := sessionAbsoluteTTL
+	if scope == store.SessionScopeViewer {
+		ttl = viewerSessionAbsoluteTTL
+	}
+	expires := now.Add(ttl)
 	ua := r.UserAgent()
 	if utf8.RuneCountInString(ua) > 256 {
 		ua = string([]rune(ua)[:256])
 	}
 	if err := s.cfg.Store.CreateSession(store.Session{
-		IDHash: hash, UserID: userID, CreatedAt: now,
+		IDHash: hash, UserID: userID, Scope: scope, CreatedAt: now,
 		ExpiresAt: expires, LastSeenAt: now, UserAgent: ua,
 	}); err != nil {
-		return "", err
+		return "", "", time.Time{}, err
+	}
+	if scope == store.SessionScopeViewer {
+		return token, hash, expires, nil
 	}
 	s.setSessionCookie(w, r, token, expires)
-	return hash, nil
+	return "", hash, expires, nil
+}
+
+func (s *Server) validateSession(su store.SessionUser, hash string) (store.SessionUser, bool) {
+	idleTTL := sessionIdleTTL
+	if su.Session.Scope == store.SessionScopeViewer {
+		idleTTL = viewerSessionIdleTTL
+	}
+	now := s.cfg.Now().UTC()
+	if !now.Before(su.Session.ExpiresAt) || !now.Before(su.Session.LastSeenAt.Add(idleTTL)) {
+		_ = s.cfg.Store.DeleteSession(hash)
+		return store.SessionUser{}, false
+	}
+	if now.Sub(su.Session.LastSeenAt) > time.Minute {
+		_ = s.cfg.Store.TouchSession(hash, now)
+		su.Session.LastSeenAt = now
+	}
+	return su, true
 }
 
 // sessionPrincipal resolves the session cookie to its account,
@@ -197,34 +228,58 @@ func (s *Server) sessionPrincipal(r *http.Request) (store.SessionUser, bool) {
 	if err != nil {
 		return store.SessionUser{}, false
 	}
-	now := s.cfg.Now().UTC()
-	if !now.Before(su.Session.ExpiresAt) || !now.Before(su.Session.LastSeenAt.Add(sessionIdleTTL)) {
-		_ = s.cfg.Store.DeleteSession(hash)
-		return store.SessionUser{}, false
-	}
-	if now.Sub(su.Session.LastSeenAt) > time.Minute {
-		_ = s.cfg.Store.TouchSession(hash, now)
-		su.Session.LastSeenAt = now
-	}
-	return su, true
+	return s.validateSession(su, hash)
 }
 
-func (s *Server) bearerValid(r *http.Request) bool {
+func bearerToken(r *http.Request) (string, bool) {
 	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
-		return false
+		return "", false
 	}
 	token = strings.TrimSpace(token)
 	if token == "" {
+		return "", false
+	}
+	return token, true
+}
+
+func (s *Server) bearerValid(r *http.Request) bool {
+	token, ok := bearerToken(r)
+	if !ok {
 		return false
 	}
 	sum := sha256.Sum256([]byte(token))
 	return subtle.ConstantTimeCompare(sum[:], s.adminTokenHash[:]) == 1
 }
 
+// viewerBearerPrincipal resolves an opaque viewer bearer token to its
+// read-only session. Admin-scoped sessions are never accepted as bearer
+// tokens so ambient cookies cannot bypass CSRF protections.
+func (s *Server) viewerBearerPrincipal(r *http.Request) (store.SessionUser, string, bool) {
+	token, ok := bearerToken(r)
+	if !ok {
+		return store.SessionUser{}, "", false
+	}
+	sum := sha256.Sum256([]byte(token))
+	if subtle.ConstantTimeCompare(sum[:], s.adminTokenHash[:]) == 1 {
+		return store.SessionUser{}, "", false
+	}
+	hash := sessionTokenHash(token)
+	su, err := s.cfg.Store.GetSessionUser(hash)
+	if err != nil || su.Session.Scope != store.SessionScopeViewer {
+		return store.SessionUser{}, "", false
+	}
+	valid, ok := s.validateSession(su, hash)
+	if !ok {
+		return store.SessionUser{}, "", false
+	}
+	return valid, hash, true
+}
+
 type credentialsRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	Scope    string `json:"scope,omitempty"`
 }
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
@@ -288,7 +343,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	if _, err := s.createSessionToken(w, r, user.ID); err != nil {
+	if _, _, _, err := s.createSession(w, r, user.ID, store.SessionScopeAdmin); err != nil {
 		s.cfg.Logger.Error("setup session failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
@@ -299,6 +354,14 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req credentialsRequest
 	if !decodeStrict(w, r, &req, 4*1024) {
+		return
+	}
+	scope := strings.TrimSpace(req.Scope)
+	if scope == "" {
+		scope = store.SessionScopeAdmin
+	}
+	if scope != store.SessionScopeAdmin && scope != store.SessionScopeViewer {
+		writeError(w, http.StatusBadRequest, "invalid scope")
 		return
 	}
 	normalized := store.NormalizeUsername(req.Username)
@@ -326,15 +389,39 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
-	if _, err := s.createSessionToken(w, r, user.ID); err != nil {
+	token, _, expiresAt, err := s.createSession(w, r, user.ID, scope)
+	if err != nil {
 		s.cfg.Logger.Error("login session failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"username": user.Username, "via": "session"})
+	if scope == store.SessionScopeViewer {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"username":   user.Username,
+			"via":        "session",
+			"scope":      store.SessionScopeViewer,
+			"token":      token,
+			"expires_at": expiresAt,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"username": user.Username,
+		"via":      "session",
+		"scope":    store.SessionScopeAdmin,
+	})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if _, hash, ok := s.viewerBearerPrincipal(r); ok {
+		_ = s.cfg.Store.DeleteSession(hash)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	if r.Header.Get("X-CoreView-Request") != "1" {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
 	if cookie, err := r.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
 		_ = s.cfg.Store.DeleteSession(sessionTokenHash(cookie.Value))
 	}
@@ -344,11 +431,27 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if s.bearerValid(r) {
-		writeJSON(w, http.StatusOK, map[string]any{"username": "admin-token", "via": "bearer"})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"username": "admin-token",
+			"via":      "bearer",
+			"scope":    store.SessionScopeAdmin,
+		})
+		return
+	}
+	if su, _, ok := s.viewerBearerPrincipal(r); ok {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"username": su.User.Username,
+			"via":      "bearer",
+			"scope":    store.SessionScopeViewer,
+		})
 		return
 	}
 	if su, ok := s.sessionPrincipal(r); ok {
-		writeJSON(w, http.StatusOK, map[string]any{"username": su.User.Username, "via": "session"})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"username": su.User.Username,
+			"via":      "session",
+			"scope":    su.Session.Scope,
+		})
 		return
 	}
 	w.Header().Set("WWW-Authenticate", "Bearer")
@@ -361,10 +464,18 @@ type passwordChangeRequest struct {
 }
 
 func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := s.viewerBearerPrincipal(r); ok {
+		writeError(w, http.StatusForbidden, "admin access required")
+		return
+	}
 	su, ok := s.sessionPrincipal(r)
 	if !ok {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if su.Session.Scope != store.SessionScopeAdmin {
+		writeError(w, http.StatusForbidden, "admin access required")
 		return
 	}
 	if !s.limiter.allow("pw-ip:"+remoteIP(r), loginIPLimit, time.Minute) ||
@@ -397,8 +508,9 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Rotation on privilege change: mint the replacement first,
-	// revoke every other session, then hand out the new cookie.
-	newHash, err := s.createSessionToken(w, r, su.User.ID)
+	// revoke every other session (including viewer tokens), then hand
+	// out the new cookie.
+	_, newHash, _, err := s.createSession(w, r, su.User.ID, store.SessionScopeAdmin)
 	if err != nil {
 		s.cfg.Logger.Error("session rotation create failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
