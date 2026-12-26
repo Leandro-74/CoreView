@@ -33,11 +33,12 @@ Implementado na base:
 - Gerar resumos diários e semanais, e pingar um dead-man switch externo opcional.
 - Entrar no painel com senha de conta (Argon2id + sessões no servidor); o token de administrador continua para API/scripts.
 - Usar o painel gráfico web embutido (temas claro/escuro/sistema, cores de destaque personalizáveis, interface em Inglês/Português, seletor de dispositivos com indicador de atividade, gráficos SVG interativos, linha do tempo, incidentes, regras de alerta, pareamento por QR Code e configurações).
+- Usar o aplicativo desktop Tauri v2 (`apps/desktop/`) no Linux e Windows com bandeja do sistema, inscrição local do `coreview-agent`, controle do serviço no boot e painel viewer somente leitura.
 
 Ainda planejados:
 
-- Agente Android.
-- Instaladores de aplicativo/serviço para o agente.
+- Agente e aplicativo viewer Android (`#15`).
+- Pacotes assinados e instaladores desktop.
 
 ## Requisitos
 
@@ -182,6 +183,7 @@ Contas de navegador são separadas das credenciais dos agentes e do token bearer
 
 ```
 CoreView/
+├── apps/desktop/         # aplicativo desktop Tauri v2 (bandeja, controle de serviço, painel somente leitura)
 ├── cmd/coreview/         # binário do servidor (API e painel web embutido)
 ├── cmd/coreview-agent/   # binário do agente (Linux/Windows)
 ├── internal/protocol/    # tipos da comunicação e assinatura Ed25519

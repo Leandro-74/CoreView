@@ -112,6 +112,24 @@ keep both the binary and `-data-dir` outside `/tmp` and `/home` (for
 example under `/usr/local/bin` and `/var/lib/coreview-agent`), or pass
 `-user` for a per-user service under `$HOME`.
 
+## Desktop companion app (Linux and Windows)
+
+The Tauri v2 desktop app (`apps/desktop/`) pairs with the local
+`coreview-agent` service for boot-time background collection, adds
+system tray integration, and provides a read-only fleet/device
+monitoring dashboard (`viewer` session scope). Administrative settings
+remain exclusive to the web dashboard.
+
+To build from source (requires Rust and, on Linux, `webkit2gtk-4.1`,
+`gtk3`, and `libayatana-appindicator`):
+
+```bash
+cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+Ensure `coreview-agent` (`coreview-agent.exe` on Windows) is placed next
+to the desktop executable, on `PATH`, or referenced via `COREVIEW_AGENT_BIN`.
+
 ## Backup before upgrading
 
 ```bash

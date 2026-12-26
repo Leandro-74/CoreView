@@ -60,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   30-day absolute / 7-day idle TTL) plus `GET /api/v1/viewer/config`,
   granting read access to monitoring routes while enforcing `403` on
   all administrative and mutation endpoints (#28).
+- Desktop companion app (`apps/desktop/`, Tauri v2 for Linux and
+  Windows) featuring system tray integration, OS credential-store
+  persistence for `viewer` tokens, secret-safe local `coreview-agent`
+  enrollment (`-code-file`) and boot-time service management, and a
+  read-only fleet/device monitoring dashboard (#30).
 
 ### Fixed
 
