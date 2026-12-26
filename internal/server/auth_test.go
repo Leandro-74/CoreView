@@ -100,7 +100,20 @@ func TestAuthSetupLoginMeLogout(t *testing.T) {
 	}
 	resp.Body.Close()
 
+	// Logout without the CSRF header: 403, and the session survives.
 	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/logout", nil, []*http.Cookie{cookie}, nil)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("logout without CSRF header = %d, want 403", resp.StatusCode)
+	}
+	resp.Body.Close()
+	resp = authDo(t, ts, http.MethodGet, "/api/v1/auth/me", nil, []*http.Cookie{cookie}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("me after rejected logout = %d, want 200", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/logout", nil, []*http.Cookie{cookie},
+		map[string]string{"X-CoreView-Request": "1"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("logout = %d", resp.StatusCode)
 	}
@@ -213,11 +226,25 @@ func TestAuthPasswordRotationAndCSRF(t *testing.T) {
 	}
 	resp.Body.Close()
 
+	// Password change without the CSRF header: 403 before any
+	// credential check, even with the correct current password.
+	{
+		body, _ := json.Marshal(map[string]string{
+			"current_password": "password-long-enough-1",
+			"new_password":     "password-long-enough-2"})
+		resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/password", body,
+			[]*http.Cookie{cookieA}, nil)
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("password change without CSRF header = %d, want 403", resp.StatusCode)
+		}
+		resp.Body.Close()
+	}
+
 	change := func(current, next string) *http.Response {
 		body, _ := json.Marshal(map[string]string{
 			"current_password": current, "new_password": next})
 		return authDo(t, ts, http.MethodPost, "/api/v1/auth/password", body,
-			[]*http.Cookie{cookieA}, nil)
+			[]*http.Cookie{cookieA}, map[string]string{"X-CoreView-Request": "1"})
 	}
 	resp = change("wrong-current-value", "password-long-enough-2")
 	if resp.StatusCode != http.StatusUnauthorized {

@@ -126,9 +126,9 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/v1/auth/status", s.handleAuthStatus)
 	s.mux.HandleFunc("POST /api/v1/auth/setup", s.handleSetup)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
-	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+	s.mux.Handle("POST /api/v1/auth/logout", s.requireRequestHeader(http.HandlerFunc(s.handleLogout)))
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)
-	s.mux.HandleFunc("POST /api/v1/auth/password", s.handlePasswordChange)
+	s.mux.Handle("POST /api/v1/auth/password", s.requireRequestHeader(http.HandlerFunc(s.handlePasswordChange)))
 	s.mux.Handle("/", webui.Handler())
 	return s, nil
 }
@@ -159,6 +159,22 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireRequestHeader enforces the X-CoreView-Request CSRF header on
+// session-authenticated mutations not wrapped by adminOnly (logout and
+// password change). Pre-auth endpoints (setup, login) hold no ambient
+// credential yet and stay unwrapped; the dashboard sends the header on
+// every request regardless.
+func (s *Server) requireRequestHeader(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead &&
+			r.Header.Get("X-CoreView-Request") != "1" {
+			writeError(w, http.StatusForbidden, "forbidden")
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }
