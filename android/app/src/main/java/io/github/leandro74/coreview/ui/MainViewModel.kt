@@ -366,7 +366,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val seed = CoreViewProtocol.generateSeed()
-            val res = api.enroll(cleanUrl, allowPlaintextHttp, trimmedCode, finalName, seed)
+            val deviceClass = if (store.diagnostics().fgsEnabled) {
+                "android_fgs"
+            } else {
+                "android_economical"
+            }
+            val res = api.enroll(cleanUrl, allowPlaintextHttp, trimmedCode, finalName, seed, deviceClass)
             res.fold(
                 onSuccess = { resp ->
                     store.saveEnrollment(

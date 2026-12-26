@@ -156,6 +156,14 @@ object UiFormat {
         else -> state
     }
 
+    fun deviceClassLabel(context: Context, deviceClass: String): String = when (deviceClass) {
+        "server" -> context.getString(R.string.device_class_server)
+        "notebook_desktop" -> context.getString(R.string.device_class_notebook_desktop)
+        "android_economical" -> context.getString(R.string.device_class_android_economical)
+        "android_fgs" -> context.getString(R.string.device_class_android_fgs)
+        else -> deviceClass
+    }
+
     fun honestBanner(context: Context, dev: DeviceStateView): String {
         val since = clock(dev.contactSince)
         return when (dev.contactState) {

@@ -162,7 +162,7 @@ private fun DeviceSummaryCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(dev.name, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "${dev.deviceClass} · $lastReport",
+                    "${UiFormat.deviceClassLabel(context, dev.deviceClass)} · $lastReport",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -80,7 +80,7 @@ fun DeviceDetailScreen(
                         Text(dev?.name ?: stringResource(R.string.detail_default_title), style = MaterialTheme.typography.titleLarge)
                         if (dev != null) {
                             Text(
-                                dev.deviceClass,
+                                UiFormat.deviceClassLabel(context, dev.deviceClass),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -129,7 +129,17 @@ fun DeviceDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            KpiTile(stringResource(R.string.kpi_cpu), UiFormat.percent(context, rep.cpuPercent), Modifier.weight(1f))
+                            val cpuSub = if (dev.deviceClass.startsWith("android_") && rep.cpuPercent == null) {
+                                stringResource(R.string.kpi_cpu_android_restricted)
+                            } else {
+                                null
+                            }
+                            KpiTile(
+                                label = stringResource(R.string.kpi_cpu),
+                                value = UiFormat.percent(context, rep.cpuPercent),
+                                modifier = Modifier.weight(1f),
+                                subtitle = cpuSub,
+                            )
                             KpiTile(stringResource(R.string.kpi_memory), UiFormat.percent(context, rep.memoryPercent), Modifier.weight(1f))
                         }
                         Row(
@@ -214,7 +224,12 @@ fun DeviceDetailScreen(
 }
 
 @Composable
-private fun KpiTile(label: String, value: String, modifier: Modifier = Modifier) {
+private fun KpiTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier,
@@ -222,6 +237,9 @@ private fun KpiTile(label: String, value: String, modifier: Modifier = Modifier)
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

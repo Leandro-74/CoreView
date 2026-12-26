@@ -48,6 +48,7 @@ data class EnrollRequest(
     @SerialName("device_name") val deviceName: String,
     @SerialName("public_key_b64") val publicKeyB64: String,
     @SerialName("signature_b64") val signatureB64: String,
+    @SerialName("device_class") val deviceClass: String? = null,
 )
 
 @Serializable
@@ -55,6 +56,7 @@ data class EnrollResponse(
     @SerialName("device_id") val deviceId: String,
     @SerialName("fingerprint") val fingerprint: String,
     @SerialName("interval_seconds") val intervalSeconds: Int,
+    @SerialName("device_class") val deviceClass: String? = null,
 )
 
 @Serializable

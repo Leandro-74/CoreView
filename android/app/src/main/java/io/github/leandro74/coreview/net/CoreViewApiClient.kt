@@ -36,6 +36,7 @@ class CoreViewApiClient(
         code: String,
         deviceName: String,
         seed: ByteArray,
+        deviceClass: String = "android_economical",
     ): Result<EnrollResponse> = runCatching {
         val cleanBase = UrlValidator.validateServerUrl(baseUrl, allowPlaintextHttp).getOrThrow()
         val pub = CoreViewProtocol.publicKeyBytes(seed)
@@ -43,7 +44,13 @@ class CoreViewApiClient(
         val sigB64 = CoreViewProtocol.signEnroll(seed, code, deviceName, pubB64)
         val reqBody = json.encodeToString(
             EnrollRequest.serializer(),
-            EnrollRequest(code = code, deviceName = deviceName, publicKeyB64 = pubB64, signatureB64 = sigB64),
+            EnrollRequest(
+                code = code,
+                deviceName = deviceName,
+                publicKeyB64 = pubB64,
+                signatureB64 = sigB64,
+                deviceClass = deviceClass,
+            ),
         )
         val url = cleanBase.toHttpUrl().newBuilder()
             .addPathSegments("api/v1/enroll")

@@ -145,4 +145,10 @@
     <string name="msg_report_sent">Relatório enviado (intervalo do servidor %1$ds)</string>
     <string name="msg_report_spooled">Relatório guardado na fila offline: %1$s</string>
     <string name="msg_enrollment_cleared">Inscrição local removida</string>
+
+    <string name="device_class_server">Servidor</string>
+    <string name="device_class_notebook_desktop">Desktop / Notebook</string>
+    <string name="device_class_android_economical">Android</string>
+    <string name="device_class_android_fgs">Android (FGS)</string>
+    <string name="kpi_cpu_android_restricted">Restrito pelo Android</string>
 </resources>

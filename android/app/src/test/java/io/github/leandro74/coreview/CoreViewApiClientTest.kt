@@ -91,4 +91,30 @@ class CoreViewApiClientTest {
         assertEquals("1735200000000000000", req.getHeader(ProtocolConstants.HEADER_TIMESTAMP))
         assertEquals(128, req.getHeader(ProtocolConstants.HEADER_SIGNATURE)?.length)
     }
+
+    @Test
+    fun enrollSendsDeviceClassHint() = runTest {
+        val base = server.url("/").toString().trimEnd('/')
+        val seed = ByteArray(32) { (it + 1).toByte() }
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(201)
+                .setBody("""{"device_id":"dev-1","fingerprint":"fp-1","interval_seconds":5,"device_class":"android_economical"}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(201)
+                .setBody("""{"device_id":"dev-2","fingerprint":"fp-2","interval_seconds":5,"device_class":"android_fgs"}"""),
+        )
+
+        val defaultResp = client.enroll(base, true, "code-1", "Pixel", seed).getOrThrow()
+        assertEquals("android_economical", defaultResp.deviceClass)
+        val req1 = server.takeRequest().body.readUtf8()
+        assertTrue(req1.contains(""""device_class":"android_economical""""))
+
+        val fgsResp = client.enroll(base, true, "code-2", "Pixel", seed, "android_fgs").getOrThrow()
+        assertEquals("android_fgs", fgsResp.deviceClass)
+        val req2 = server.takeRequest().body.readUtf8()
+        assertTrue(req2.contains(""""device_class":"android_fgs""""))
+    }
 }

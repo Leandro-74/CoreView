@@ -145,4 +145,10 @@
     <string name="msg_report_sent">Report sent (server interval %1$ds)</string>
     <string name="msg_report_spooled">Report spooled offline: %1$s</string>
     <string name="msg_enrollment_cleared">Local enrollment cleared</string>
+
+    <string name="device_class_server">Server</string>
+    <string name="device_class_notebook_desktop">Desktop / Notebook</string>
+    <string name="device_class_android_economical">Android</string>
+    <string name="device_class_android_fgs">Android (FGS)</string>
+    <string name="kpi_cpu_android_restricted">Restricted by Android OS</string>
 </resources>
