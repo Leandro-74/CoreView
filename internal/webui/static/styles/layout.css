@@ -740,11 +740,16 @@
     top: 0;
     bottom: 0;
     transform: translateX(-100%);
-    transition: transform var(--t-base) var(--ease-out);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform var(--t-base) var(--ease-out), visibility 0s linear var(--t-base);
   }
 
   .workspace.is-drawer-open .sidebar {
     transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform var(--t-base) var(--ease-out), visibility 0s linear 0s;
   }
 
   .workspace.is-drawer-open .sidebar-backdrop {
