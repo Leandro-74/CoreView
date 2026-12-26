@@ -76,14 +76,17 @@ for target in linux/amd64 linux/arm64 windows/amd64; do
     if [ "$os" = "linux" ]; then
         cp packaging/systemd/coreview.service "$stage/coreview.service"
         cp packaging/systemd/server.env.example "$stage/server.env.example"
+        install -m 0755 scripts/install-vps.sh "$stage/install-vps.sh"
     fi
 
     tar -czf "$OUT_ABS/coreview-$VERSION-$os-$arch.tar.gz" -C "$WORK" "coreview-$VERSION-$os-$arch"
 done
 
+install -m 0755 scripts/install-vps.sh "$OUT_ABS/install-vps.sh"
+
 cd "$OUT_ABS"
 : > SHA256SUMS
-for f in $(LC_ALL=C printf '%s\n' "coreview-$VERSION-"*.tar.gz | sort); do
+for f in $(LC_ALL=C printf '%s\n' "coreview-$VERSION-"*.tar.gz install-vps.sh | sort); do
     sha256sum "$f" >> SHA256SUMS
 done
 

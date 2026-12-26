@@ -97,6 +97,7 @@ jobs:
         shell: bash
         env:
           NO_STRIP: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
         run: npx --yes @tauri-apps/cli@2 build --config tauri.release.conf.json --bundles "${{ matrix.bundles }}"
       - name: Stage and upload desktop installers
         shell: bash
@@ -107,7 +108,12 @@ jobs:
           find apps/desktop/src-tauri/target/release/bundle -type f \
             \( -name '*.deb' -o -name '*.AppImage' -o -name '*.msi' -o -name '*-setup.exe' \) \
             -exec cp {} release-out/ \;
-          (cd release-out && sha256sum * > "desktop-${{ matrix.platform }}.sha256")
+          if [ -z "$(ls -A release-out)" ]; then
+            echo "no desktop installer bundles produced" >&2
+            exit 1
+          fi
+          (cd release-out && sha256sum * > "../desktop-${{ matrix.platform }}.sha256")
+          mv "desktop-${{ matrix.platform }}.sha256" release-out/
           gh release upload "$GITHUB_REF_NAME" release-out/* --clobber
 
   android:
@@ -139,7 +145,8 @@ jobs:
             gradle -p android --max-workers=4 testDebugUnitTest assembleDebug
             cp android/app/build/outputs/apk/debug/app-debug.apk "release-out/coreview-$GITHUB_REF_NAME-android-debug.apk"
           fi
-          (cd release-out && sha256sum * > android.sha256)
+          (cd release-out && sha256sum * > ../android.sha256)
+          mv android.sha256 release-out/
       - name: Upload Android APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
