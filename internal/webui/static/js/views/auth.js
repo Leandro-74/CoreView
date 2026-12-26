@@ -75,18 +75,37 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
     </div>
   `;
 
+  // Theme/language toggles re-render the form; carry the typed
+  // credentials (and focus) across so nothing is lost.
+  const rerenderPreserving = (focusSelector) => {
+    const u = container.querySelector("#auth-username")?.value || "";
+    const p = container.querySelector("#auth-password")?.value || "";
+    const c = container.querySelector("#auth-confirm")?.value || "";
+    renderAuthView(container, { setupRequired, onAuthenticated });
+    const nu = container.querySelector("#auth-username");
+    if (nu) nu.value = u;
+    const np = container.querySelector("#auth-password");
+    if (np && p) {
+      np.value = p;
+      np.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    const nc = container.querySelector("#auth-confirm");
+    if (nc) nc.value = c;
+    if (focusSelector) container.querySelector(focusSelector)?.focus();
+  };
+
   container.querySelector("#auth-theme-btn")?.addEventListener("click", () => {
     const order = ["system", "light", "dark"];
     const cur = window.CoreViewTheme.getPrefs();
     const next = order[(order.indexOf(cur.theme) + 1) % order.length];
     window.CoreViewTheme.apply({ ...cur, theme: next });
-    renderAuthView(container, { setupRequired, onAuthenticated });
+    rerenderPreserving("#auth-theme-btn");
   });
 
   container.querySelectorAll("[data-auth-lang]").forEach((btn) => {
     btn.addEventListener("click", () => {
       setLang(btn.dataset.authLang);
-      renderAuthView(container, { setupRequired, onAuthenticated });
+      rerenderPreserving(`[data-auth-lang="${btn.dataset.authLang}"]`);
     });
   });
 
@@ -130,6 +149,11 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
         pwInput.focus();
         return;
       }
+      if ([...password].length > 256) {
+        errEl.textContent = t("auth.err_password_long");
+        pwInput.focus();
+        return;
+      }
       const confirm = confirmInput.value;
       if (password !== confirm) {
         errEl.textContent = t("auth.err_password_match");
@@ -149,12 +173,12 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
       const res = setupRequired
         ? await api.setup(username, password)
         : await api.login(username, password);
-      onAuthenticated({ username: res.username, via: "session" });
+      await onAuthenticated({ username: res.username, via: "session" });
     } catch (err) {
       if (err instanceof ApiError && err.status === 429) {
         errEl.textContent = t("auth.err_rate_limit");
       } else if (err instanceof ApiError && err.status === 409) {
-        onAuthenticated(null, { reloadStatus: true });
+        await onAuthenticated(null, { reloadStatus: true });
       } else if (err instanceof ApiError && err.status === 401) {
         errEl.textContent = t("auth.err_invalid");
         pwInput.focus();
