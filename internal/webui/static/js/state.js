@@ -42,6 +42,8 @@ let pollTimer = null;
 let scheduledIntervalMs = 0;
 let inFlight = false;
 let lastSlowSyncMs = 0;
+let pendingRefresh = false;
+let pendingForceAll = false;
 
 export function subscribe(fn) {
   listeners.add(fn);
@@ -166,8 +168,39 @@ function syncDeviceInFleet(detail) {
 }
 
 export async function refreshData(forceAll = false) {
-  if (!store.user || inFlight) return;
+  if (!store.user) return;
+  if (inFlight) {
+    // Coalesce instead of dropping: the running loop picks this up
+    // when the current pass finishes.
+    pendingForceAll = pendingForceAll || forceAll;
+    pendingRefresh = true;
+    return;
+  }
   inFlight = true;
+  try {
+    let force = forceAll;
+    do {
+      pendingRefresh = false;
+      const runForceAll = force || pendingForceAll;
+      pendingForceAll = false;
+      force = false;
+      await refreshOnce(runForceAll);
+      notify();
+    } while (pendingRefresh && store.user);
+  } finally {
+    inFlight = false;
+    store.loading = false;
+  }
+}
+
+async function refreshOnce(forceAll) {
+  const snapshotUser = store.user;
+  const snapshotRoute = store.route;
+  const snapshotDeviceId = store.selectedDeviceId;
+  const isStale = () =>
+    store.user !== snapshotUser ||
+    store.route !== snapshotRoute ||
+    store.selectedDeviceId !== snapshotDeviceId;
   const now = Date.now();
   const prevIntervalSec = getIntervalSeconds();
   // Slow metadata sync runs on a fixed 10s cadence (docs/GUI_API.md),
@@ -181,6 +214,7 @@ export async function refreshData(forceAll = false) {
         api.listIncidents({ state: "firing", limit: 200 }),
         api.getSettings()
       ]);
+      if (isStale()) return;
       store.devices = Array.isArray(devices) ? devices : [];
       const firingList = Array.isArray(firingIncidents) ? firingIncidents : [];
       store.firingBadgeCount = firingList.filter((i) => !i.acked_at).length;
@@ -215,22 +249,27 @@ export async function refreshData(forceAll = false) {
             api.getReports(activeId, { since: since15m, order: "desc", limit: 300 }),
             api.getTimeline(activeId, { order: "desc", limit: 15 })
           ]);
+          if (isStale()) return;
           store.deviceDetail = detail;
           syncDeviceInFleet(detail);
           store.reports = Array.isArray(reports) ? reports.reverse() : [];
           store.timeline = Array.isArray(timeline) ? timeline.reverse() : [];
         } else {
           const detail = await api.getDevice(activeId);
+          if (isStale()) return;
           store.deviceDetail = detail;
           syncDeviceInFleet(detail);
           appendLatestReport(detail?.latest_report, "15m");
           if (doSlow) {
             const recent = await api.getTimeline(activeId, { order: "desc", limit: 15 });
+            if (isStale()) return;
             store.timeline = recent ? recent.reverse() : [];
           }
         }
       } else if (!doSlow) {
-        store.devices = (await api.listDevices()) || [];
+        const fleet = await api.listDevices();
+        if (isStale()) return;
+        store.devices = fleet || [];
       }
     } else if (store.route === "metrics" && activeId) {
       if (forceAll || store.reports.length === 0) {
@@ -239,11 +278,13 @@ export async function refreshData(forceAll = false) {
           api.getDevice(activeId),
           api.getReports(activeId, { since, order: "desc", limit: 2000 })
         ]);
+        if (isStale()) return;
         store.deviceDetail = detail;
         syncDeviceInFleet(detail);
         store.reports = Array.isArray(reports) ? reports.reverse() : [];
       } else {
         const detail = await api.getDevice(activeId);
+        if (isStale()) return;
         store.deviceDetail = detail;
         syncDeviceInFleet(detail);
         appendLatestReport(detail?.latest_report, store.reportsWindow);
@@ -251,19 +292,25 @@ export async function refreshData(forceAll = false) {
     } else if (store.route === "timeline" && activeId) {
       const since = windowSinceISO(store.timelineWindow);
       const tl = await api.getTimeline(activeId, { since, order: "desc", limit: 1000 });
+      if (isStale()) return;
       store.timeline = tl ? tl.reverse() : [];
     } else if (store.route === "incidents") {
       const params = { limit: 500 };
       if (store.incidentFilter !== "all") params.state = store.incidentFilter;
       if (store.incidentScope === "selected" && activeId) params.device_id = activeId;
-      store.incidents = (await api.listIncidents(params)) || [];
+      const incs = await api.listIncidents(params);
+      if (isStale()) return;
+      store.incidents = incs || [];
     } else if (store.route === "rules" && (forceAll || store.rules.length === 0 || doSlow)) {
-      store.rules = (await api.listRules()) || [];
+      const rules = await api.listRules();
+      if (isStale()) return;
+      store.rules = rules || [];
     } else if (store.route === "settings" && (forceAll || !store.reportSettings || doSlow)) {
       const [reportSettings, channels] = await Promise.all([
         api.getReportSettings(),
         api.listNotifyChannels()
       ]);
+      if (isStale()) return;
       store.reportSettings = reportSettings;
       store.channels = Array.isArray(channels) ? channels : [];
     }
@@ -281,10 +328,6 @@ export async function refreshData(forceAll = false) {
     } else if (!(err instanceof ApiError && err.status === 401)) {
       console.error("sync error", err);
     }
-  } finally {
-    inFlight = false;
-    store.loading = false;
-    notify();
   }
 }
 
