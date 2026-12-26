@@ -1,6 +1,6 @@
 [package]
 name = "coreview-desktop"
-version = "0.2.1"
+version = "0.2.2"
 description = "CoreView desktop companion app for Linux and Windows"
 edition = "2021"
 license = "Apache-2.0"
