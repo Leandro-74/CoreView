@@ -141,6 +141,7 @@ Browser accounts are separate from agent credentials and from the bearer admin t
 - **Server `-tls-cert-file` / `-tls-key-file`**: serve HTTPS directly.
 - **Agent `-server`**: server base URL. Stored at enrollment; `-data-dir` changes where the device key and offline spool live.
 - **Agent `-interval-seconds`**: pin a local interval; `0` follows the server setting.
+- **Agent `service install|uninstall|status`**: install the agent as a boot-time service (systemd on Linux — system unit by default, `-user` for a per-user unit; Windows Service on Windows, automatic delayed start). Enroll first with the same `-data-dir` the service will use (service defaults: `/var/lib/coreview-agent` on Linux, `C:\ProgramData\CoreView\Agent` on Windows); install/uninstall are idempotent, and on Windows service mode logs to `<data-dir>/agent.log`. The Linux unit is sandboxed (`ProtectSystem=strict`, `PrivateTmp`): keep the binary and data directory out of `/tmp`.
 
 ## Project structure
 

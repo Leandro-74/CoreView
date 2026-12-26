@@ -141,6 +141,7 @@ Contas de navegador são separadas das credenciais dos agentes e do token bearer
 - **Servidor `-tls-cert-file` / `-tls-key-file`**: servir HTTPS diretamente.
 - **Agente `-server`**: URL base do servidor. Guardada na inscrição; `-data-dir` muda onde ficam a chave do dispositivo e a fila offline.
 - **Agente `-interval-seconds`**: fixar um intervalo local; `0` segue a configuração do servidor.
+- **Agente `service install|uninstall|status`**: instalar o agente como serviço de inicialização (systemd no Linux — unidade de sistema por padrão, `-user` para unidade de usuário; Serviço do Windows no Windows, início automático atrasado). Inscreva primeiro com o mesmo `-data-dir` que o serviço usará (padrões do serviço: `/var/lib/coreview-agent` no Linux, `C:\ProgramData\CoreView\Agent` no Windows); instalar/desinstalar são idempotentes e, no Windows, o modo serviço grava log em `<data-dir>/agent.log`. A unidade Linux é isolada (`ProtectSystem=strict`, `PrivateTmp`): mantenha o binário e o diretório de dados fora de `/tmp`.
 
 ## Estrutura do projeto
 

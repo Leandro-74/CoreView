@@ -38,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dashboard polling unified with `report_interval_seconds`, semantic
   link navigation with URL query state, accessibility and `Intl`
   formatting pass, and backend handoff documentation in `docs/GUI_CHANGES.md` (#16).
+- Agent service install: `coreview-agent service install|uninstall|status`
+  registers the agent as a systemd service on Linux (system unit by
+  default, `-user` for a per-user unit, sandboxed with
+  `ProtectSystem=strict`/`PrivateTmp`) and as an automatic
+  delayed-start Windows Service managed by the SCM (logs to
+  `agent.log` in the data directory); install and uninstall are
+  idempotent (#9).
 
 ### Fixed
 
