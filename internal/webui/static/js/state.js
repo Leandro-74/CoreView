@@ -170,8 +170,9 @@ export async function refreshData(forceAll = false) {
   inFlight = true;
   const now = Date.now();
   const prevIntervalSec = getIntervalSeconds();
-  const slowPeriodMs = Math.max(prevIntervalSec * 5000, 10000);
-  const doSlow = forceAll || !store.settings || (now - lastSlowSyncMs >= slowPeriodMs);
+  // Slow metadata sync runs on a fixed 10s cadence (docs/GUI_API.md),
+  // independent of the agent report interval.
+  const doSlow = forceAll || !store.settings || (now - lastSlowSyncMs >= 10000);
 
   try {
     if (doSlow) {
@@ -192,7 +193,11 @@ export async function refreshData(forceAll = false) {
       lastSlowSyncMs = Date.now();
     }
 
-    if (store.selectedDeviceId && !store.devices.some((d) => d.id === store.selectedDeviceId)) {
+    // Only clear the selection when the fleet list is complete: past the
+    // server's 1000-device cap the selected device may simply be
+    // truncated out of the first page, not deleted.
+    if (store.selectedDeviceId && store.devices.length < 1000 &&
+        !store.devices.some((d) => d.id === store.selectedDeviceId)) {
       store.selectedDeviceId = "";
       try { localStorage.setItem(DEVICE_KEY, ""); } catch (_) {}
     }
@@ -203,22 +208,25 @@ export async function refreshData(forceAll = false) {
       if (activeId) {
         if (forceAll || store.reports.length === 0) {
           const since15m = windowSinceISO("15m");
+          // Fetch newest-first so the limit keeps the recent end of the
+          // window, then reverse back to chronological order for the store.
           const [detail, reports, timeline] = await Promise.all([
             api.getDevice(activeId),
-            api.getReports(activeId, { since: since15m, order: "asc", limit: 300 }),
-            api.getTimeline(activeId, { limit: 15 })
+            api.getReports(activeId, { since: since15m, order: "desc", limit: 300 }),
+            api.getTimeline(activeId, { order: "desc", limit: 15 })
           ]);
           store.deviceDetail = detail;
           syncDeviceInFleet(detail);
-          store.reports = Array.isArray(reports) ? reports : [];
-          store.timeline = Array.isArray(timeline) ? timeline : [];
+          store.reports = Array.isArray(reports) ? reports.reverse() : [];
+          store.timeline = Array.isArray(timeline) ? timeline.reverse() : [];
         } else {
           const detail = await api.getDevice(activeId);
           store.deviceDetail = detail;
           syncDeviceInFleet(detail);
           appendLatestReport(detail?.latest_report, "15m");
           if (doSlow) {
-            store.timeline = (await api.getTimeline(activeId, { limit: 15 })) || [];
+            const recent = await api.getTimeline(activeId, { order: "desc", limit: 15 });
+            store.timeline = recent ? recent.reverse() : [];
           }
         }
       } else if (!doSlow) {
@@ -229,11 +237,11 @@ export async function refreshData(forceAll = false) {
         const since = windowSinceISO(store.reportsWindow);
         const [detail, reports] = await Promise.all([
           api.getDevice(activeId),
-          api.getReports(activeId, { since, order: "asc", limit: 2000 })
+          api.getReports(activeId, { since, order: "desc", limit: 2000 })
         ]);
         store.deviceDetail = detail;
         syncDeviceInFleet(detail);
-        store.reports = Array.isArray(reports) ? reports : [];
+        store.reports = Array.isArray(reports) ? reports.reverse() : [];
       } else {
         const detail = await api.getDevice(activeId);
         store.deviceDetail = detail;
@@ -242,7 +250,8 @@ export async function refreshData(forceAll = false) {
       }
     } else if (store.route === "timeline" && activeId) {
       const since = windowSinceISO(store.timelineWindow);
-      store.timeline = (await api.getTimeline(activeId, { since, limit: 1000 })) || [];
+      const tl = await api.getTimeline(activeId, { since, order: "desc", limit: 1000 });
+      store.timeline = tl ? tl.reverse() : [];
     } else if (store.route === "incidents") {
       const params = { limit: 500 };
       if (store.incidentFilter !== "all") params.state = store.incidentFilter;
@@ -250,7 +259,7 @@ export async function refreshData(forceAll = false) {
       store.incidents = (await api.listIncidents(params)) || [];
     } else if (store.route === "rules" && (forceAll || store.rules.length === 0 || doSlow)) {
       store.rules = (await api.listRules()) || [];
-    } else if (store.route === "settings" && (forceAll || !store.reportSettings)) {
+    } else if (store.route === "settings" && (forceAll || !store.reportSettings || doSlow)) {
       const [reportSettings, channels] = await Promise.all([
         api.getReportSettings(),
         api.listNotifyChannels()
