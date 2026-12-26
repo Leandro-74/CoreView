@@ -160,6 +160,13 @@ function renderFleet(container, { onNavigate, onAddDevice }) {
 }
 
 function renderDeviceDetail(container, { onNavigate }) {
+  // While the first detail fetch for a newly selected device is in
+  // flight, show a skeleton: the fleet entry carries no latest_report
+  // and would falsely render the "awaiting first report" empty state.
+  if (store.selectedDeviceId && !store.deviceDetail) {
+    container.innerHTML = `<div class="panel panel-pad"><div class="skeleton" style="height:80px"></div></div>`;
+    return;
+  }
   const dev = store.deviceDetail || store.devices.find((d) => d.id === store.selectedDeviceId);
   if (!dev) {
     container.innerHTML = `<div class="panel panel-pad"><div class="skeleton" style="height:80px"></div></div>`;
@@ -226,7 +233,7 @@ function renderDeviceDetail(container, { onNavigate }) {
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.cpu"))}</span>
             <span class="metric-value tabular">${esc(formatPercent(rep.cpu_percent))}</span>
-            <span class="metric-sub tabular">${esc(t("overview.load"))}: ${rep.load_avg_1 !== undefined ? formatNumber(rep.load_avg_1, 2) : t("overview.not_reported")}</span>
+            <span class="metric-sub tabular">${esc(t("overview.load"))}: ${esc(rep.load_avg_1 !== undefined ? formatNumber(rep.load_avg_1, 2) : t("overview.not_reported"))}</span>
           </div>
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.memory"))}</span>
@@ -236,7 +243,7 @@ function renderDeviceDetail(container, { onNavigate }) {
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.disk"))}</span>
             <span class="metric-value tabular">${esc(formatPercent(rep.disk_percent))}</span>
-            <span class="metric-sub tabular">${rep.disk_used_bytes !== undefined && rep.disk_total_bytes !== undefined ? `${formatBytes(rep.disk_used_bytes)} / ${formatBytes(rep.disk_total_bytes)}` : t("overview.not_reported")}</span>
+            <span class="metric-sub tabular">${esc(rep.disk_used_bytes !== undefined && rep.disk_total_bytes !== undefined ? `${formatBytes(rep.disk_used_bytes)} / ${formatBytes(rep.disk_total_bytes)}` : t("overview.not_reported"))}</span>
           </div>
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.network"))}</span>
@@ -249,7 +256,7 @@ function renderDeviceDetail(container, { onNavigate }) {
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.uptime"))}</span>
             <span class="metric-value tabular">${esc(formatDurationSeconds(rep.uptime_seconds))}</span>
-            <span class="metric-sub tabular">${esc(t("overview.battery"))}: ${rep.battery_percent !== undefined ? formatPercent(rep.battery_percent) : t("overview.not_reported")}</span>
+            <span class="metric-sub tabular">${esc(t("overview.battery"))}: ${esc(rep.battery_percent !== undefined ? formatPercent(rep.battery_percent) : t("overview.not_reported"))}</span>
           </div>
         </div>
       </div>
