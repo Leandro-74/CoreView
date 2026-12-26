@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">CoreView</string>
+    <string name="fgs_channel_name">Background Monitoring</string>
+    <string name="fgs_channel_desc">Optional persistent reporting mode when enabled by the user</string>
+    <string name="fgs_notification_title">CoreView monitoring active</string>
+    <string name="fgs_notification_text">Sending periodic device health reports</string>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">CoreView</string>
+    <string name="fgs_channel_name">Monitoramento em Segundo Plano</string>
+    <string name="fgs_channel_desc">Modo de envio persistente opcional quando ativado pelo usuário</string>
+    <string name="fgs_notification_title">Monitoramento CoreView ativo</string>
+    <string name="fgs_notification_text">Enviando relatórios periódicos de saúde do dispositivo</string>
+</resources>
