@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/` with index, draft architecture, research notes, and status.
 - `.gitignore`, `.gitattributes`, and a fictitious `.env.example`.
 - Architecture decision records ADR-0001–ADR-0004 deciding transport,
-  stack, enrollment, and storage (D1–D4).
+  stack, enrollment, and storage (D1–D4), plus ADR-0005 deciding
+  Linux/Windows Tauri v2 desktop and Android Kotlin/Compose client app
+  architecture and service boundaries (D5, D7, #29).
 - Project license: Apache-2.0 (`LICENSE`), linked from both READMEs.
 - Device state, timeline events, per-class contact timers, and the
   read API frozen in `docs/CONTRACT.md` (#6).

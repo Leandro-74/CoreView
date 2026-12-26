@@ -1,7 +1,7 @@
 # Architecture
 
-Status: D1–D4 decided by ADR-0001–ADR-0004 in `docs/adr/`; the rest
-is still draft. Decisions become binding only through an ADR there.
+Status: D1–D5 and D7 decided by ADR-0001–ADR-0005 in `docs/adr/`; D6
+remains open. Decisions become binding only through an ADR there.
 Implementation is split into parts with dependencies and file-boundary
 rules in `docs/ROADMAP.md`.
 
@@ -65,9 +65,9 @@ agent restart), which turns the unknown into a recorded explanation.
 | D2 | Languages/stack for server and agent (possibly different) (**decided: ADR-0002**) | Single-binary distribution, OS coverage, footprint |
 | D3 | Device enrollment and authentication (pairing code, QR, tokens, mTLS) (**decided: ADR-0003**) | Security vs. ease of onboarding, revocation |
 | D4 | Storage: embedded file database vs. external database (**decided: ADR-0004**) | Zero-config install vs. scale |
-| D5 | Platform strategy: Linux + Windows now, Android later; macOS/iOS out of scope (maintainer decision) | Background execution limits, especially on Android |
+| D5 | Platform strategy: Linux + Windows now, Android later; macOS/iOS out of scope (**decided: ADR-0005**) | Background execution limits, especially on Android |
 | D6 | Dashboard real-time strategy (SSE, WebSocket, polling) | Simplicity and resource use |
-| D7 | Packaging: single binary, Docker, installers, services | "Easy to use" for non-experts |
+| D7 | Packaging and client apps: Tauri v2 desktop + `coreview-agent` service, Android Kotlin/Compose, release archives/installers (**decided: ADR-0005**) | "Easy to use" for non-experts |
 
 ## Timing and interface decisions (base implementation)
 

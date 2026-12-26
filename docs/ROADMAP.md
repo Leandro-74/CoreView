@@ -30,7 +30,8 @@ commit as the change.
 | P9 — Dashboard authentication (accounts/sessions) (**Done**) | #13 | #1 (auth decision) | `internal/store` (after #10), new auth files in `internal/server` | Login throttling/session tests pass; agent credentials unaffected |
 | P10 — Web dashboard GUI (**Done**) | #4 | #6, #8, #13; #10 for inbox | `internal/webui/*`, `docs/GUI_API.md` | Done: G1–G4 embedded in server binary (`//go:embed`) and verified end-to-end |
 | P11 — Release packaging and signed releases (**Done**) | #14 | #1 | `packaging/`, release docs/scripts | Outsider installs from artifacts using only the README; checksums verify |
-| P12 — Android agent (Kotlin, WorkManager-first) | #15 | #6, protocol v1 | New `android/` (later) | Measured multi-day gaps on ≥2 OEMs; QR enrollment works |
+| P12 — Desktop companion app (Tauri v2, Linux & Windows) | TBD | #9, #28, ADR-0005 | New `apps/desktop/` | System tray, local agent enrollment/service control, and read-only viewer dashboard verified on Linux & Windows |
+| P13 — Android agent & viewer app (Kotlin, Compose, WorkManager) | #15 | #6, #28, ADR-0005 | New `android/` | Measured multi-day gaps on ≥2 OEMs; QR enrollment and read-only viewer dashboard work |
 
 Umbrella issues: #3 (alerts and reports) is the epic for P6–P8 —
 implement in the child issues, not in #3. #4 is P10 itself.
@@ -50,8 +51,9 @@ flowchart TD
     P9["P9 Dashboard auth #13"] --> P10
     P0 --> P9
     P0 --> P11["P11 Release packaging #14"]
-    P1 --> P12["P12 Android agent #15"]
+    P1 --> P13["P13 Android app #15"]
     P4["P4 Agent service install #9"] -. parallel, agent-only .-> P5["P5 Windows verification #2"]
+    P4 --> P12["P12 Desktop app (Tauri v2)"]
 ```
 
 P4, P5, P0b, and P11 (docs/scripts side) can proceed in parallel with
