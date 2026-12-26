@@ -1,4 +1,4 @@
-import { api } from "../api.js";
+import { api, ApiError } from "../api.js";
 import { copyText, esc, formatDurationSeconds } from "../format.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
@@ -363,7 +363,9 @@ export function openRuleDialog({ rule, devices, onDone }) {
         closeDialog();
         onDone?.();
       } catch (err) {
-        errEl.textContent = err.message || t("common.unknown_error");
+        errEl.textContent = err instanceof ApiError && err.status === 409
+          ? t("rules.err_duplicate")
+          : err.message || t("common.unknown_error");
       } finally {
         saveBtn.disabled = false;
         saveBtn.textContent = t("common.save");
