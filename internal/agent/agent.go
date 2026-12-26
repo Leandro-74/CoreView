@@ -14,10 +14,13 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,12 +31,24 @@ import (
 )
 
 const (
-	keyFileName    = "identity.key"
-	deviceFileName = "device.json"
-	spoolFileName  = "spool.jsonl"
-	maxSpoolBytes  = 10 * 1024 * 1024
-	requestTimeout = 10 * time.Second
+	keyFileName          = "identity.key"
+	deviceFileName       = "device.json"
+	spoolFileName        = "spool.jsonl"
+	maxSpoolBytes        = 10 * 1024 * 1024
+	trimSpoolBytes       = 8 * 1024 * 1024
+	maxSpoolFlushPerTick = 50
+	maxResponseBytes     = 64 * 1024
+	requestTimeout       = 10 * time.Second
 )
+
+type httpStatusError struct {
+	op     string
+	status int
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("%s rejected: status %d", e.op, e.status)
+}
 
 type deviceInfo struct {
 	DeviceID    string `json:"device_id"`
@@ -43,15 +58,48 @@ type deviceInfo struct {
 
 // Client is a thin signed HTTP client for the CoreView API.
 type Client struct {
-	BaseURL string
-	HTTP    *http.Client
+	BaseURL            string
+	HTTP               *http.Client
+	AllowPlaintextHTTP bool
 }
 
 func NewClient(baseURL string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
-		HTTP:    &http.Client{Timeout: requestTimeout},
+		HTTP: &http.Client{
+			Timeout: requestTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		AllowPlaintextHTTP: os.Getenv("COREVIEW_ALLOW_PLAINTEXT_HTTP") == "1",
 	}
+}
+
+func (c *Client) validateServerURL() error {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return fmt.Errorf("invalid server URL %q", c.BaseURL)
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		if c.AllowPlaintextHTTP || isLoopbackHost(u.Hostname()) {
+			return nil
+		}
+		return fmt.Errorf("refusing plaintext HTTP to non-loopback %q (use HTTPS or set COREVIEW_ALLOW_PLAINTEXT_HTTP=1)", u.Host)
+	default:
+		return fmt.Errorf("unsupported server URL scheme %q", u.Scheme)
+	}
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func ensureDir(dir string) error {
@@ -66,9 +114,35 @@ func ensureDir(dir string) error {
 }
 
 func writeSecretFile(path string, data []byte) error {
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
 		return err
 	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if runtime.GOOS != "windows" {
+		if err := tmp.Chmod(0o600); err != nil {
+			tmp.Close()
+			return err
+		}
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(path, 0o600); err != nil {
 			return err
@@ -77,31 +151,45 @@ func writeSecretFile(path string, data []byte) error {
 	return nil
 }
 
-// loadOrCreateKey returns the device keypair, generating and storing
-// it (owner-only) on first use.
-func loadOrCreateKey(dir string) (ed25519.PublicKey, ed25519.PrivateKey, error) {
+// loadKey reads an existing device keypair strictly without creating
+// or modifying files on error.
+func loadKey(dir string) (ed25519.PublicKey, ed25519.PrivateKey, error) {
 	path := filepath.Join(dir, keyFileName)
-	if b, err := os.ReadFile(path); err == nil {
-		raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
-		if err != nil {
-			return nil, nil, fmt.Errorf("parse key file: %w", err)
-		}
-		if len(raw) != ed25519.PrivateKeySize {
-			return nil, nil, fmt.Errorf("key file has invalid size")
-		}
-		priv := ed25519.PrivateKey(raw)
-		pub, ok := priv.Public().(ed25519.PublicKey)
-		if !ok {
-			return nil, nil, fmt.Errorf("derive public key")
-		}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse key file: %w", err)
+	}
+	if len(raw) != ed25519.PrivateKeySize {
+		return nil, nil, fmt.Errorf("key file has invalid size")
+	}
+	priv := ed25519.PrivateKey(raw)
+	pub, ok := priv.Public().(ed25519.PublicKey)
+	if !ok {
+		return nil, nil, fmt.Errorf("derive public key")
+	}
+	return pub, priv, nil
+}
+
+// loadOrCreateKey returns the device keypair, generating and storing
+// it (owner-only) only when the key file does not yet exist.
+func loadOrCreateKey(dir string) (ed25519.PublicKey, ed25519.PrivateKey, error) {
+	pub, priv, err := loadKey(dir)
+	if err == nil {
 		return pub, priv, nil
 	}
-	pub, priv, err := ed25519.GenerateKey(nil)
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, nil, err
+	}
+	pub, priv, err = ed25519.GenerateKey(nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	encoded := base64.StdEncoding.EncodeToString(priv)
-	if err := writeSecretFile(path, []byte(encoded)); err != nil {
+	if err := writeSecretFile(filepath.Join(dir, keyFileName), []byte(encoded)); err != nil {
 		return nil, nil, err
 	}
 	return pub, priv, nil
@@ -123,8 +211,18 @@ func loadDeviceInfo(dir string) (deviceInfo, error) {
 // pairing code. The device keypair is generated locally; only the
 // public key (and a proof-of-possession signature) leaves the device.
 func (c *Client) Enroll(ctx context.Context, dir, code, deviceName string) (deviceInfo, error) {
+	if err := c.validateServerURL(); err != nil {
+		return deviceInfo{}, err
+	}
+	code = strings.TrimSpace(code)
+	deviceName = strings.TrimSpace(deviceName)
+	if code == "" || deviceName == "" {
+		return deviceInfo{}, errors.New("enrollment code and device name must not be empty")
+	}
 	if _, err := loadDeviceInfo(dir); err == nil {
 		return deviceInfo{}, fmt.Errorf("already enrolled; remove %s to re-enroll", filepath.Join(dir, deviceFileName))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return deviceInfo{}, fmt.Errorf("read %s: %w", deviceFileName, err)
 	}
 	if err := ensureDir(dir); err != nil {
 		return deviceInfo{}, err
@@ -134,12 +232,15 @@ func (c *Client) Enroll(ctx context.Context, dir, code, deviceName string) (devi
 		return deviceInfo{}, err
 	}
 	pubB64 := protocol.EncodePublicKey(pub)
-	body, _ := json.Marshal(protocol.EnrollRequest{
+	body, err := json.Marshal(protocol.EnrollRequest{
 		Code:         code,
 		DeviceName:   deviceName,
 		PublicKeyB64: pubB64,
 		SignatureB64: protocol.SignEnroll(priv, code, deviceName, pubB64),
 	})
+	if err != nil {
+		return deviceInfo{}, err
+	}
 	req, err := http.NewRequestWithContext(ctx, "POST", c.BaseURL+"/api/v1/enroll", bytes.NewReader(body))
 	if err != nil {
 		return deviceInfo{}, err
@@ -151,14 +252,18 @@ func (c *Client) Enroll(ctx context.Context, dir, code, deviceName string) (devi
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
-		return deviceInfo{}, fmt.Errorf("enroll rejected: status %d", resp.StatusCode)
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+		return deviceInfo{}, &httpStatusError{op: "enroll", status: resp.StatusCode}
 	}
 	var out protocol.EnrollResponse
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&out); err != nil {
 		return deviceInfo{}, err
 	}
 	info := deviceInfo{DeviceID: out.DeviceID, Fingerprint: out.Fingerprint, ServerURL: c.BaseURL}
-	data, _ := json.MarshalIndent(info, "", "  ")
+	data, err := json.MarshalIndent(info, "", "  ")
+	if err != nil {
+		return deviceInfo{}, err
+	}
 	if err := writeSecretFile(filepath.Join(dir, deviceFileName), data); err != nil {
 		return deviceInfo{}, err
 	}
@@ -168,6 +273,9 @@ func (c *Client) Enroll(ctx context.Context, dir, code, deviceName string) (devi
 // Ingest sends one signed report and returns the server ack
 // (which carries the current report interval).
 func (c *Client) Ingest(ctx context.Context, priv ed25519.PrivateKey, deviceID string, rep protocol.Report) (protocol.Ack, error) {
+	if err := c.validateServerURL(); err != nil {
+		return protocol.Ack{}, err
+	}
 	body, err := json.Marshal(rep)
 	if err != nil {
 		return protocol.Ack{}, err
@@ -188,10 +296,10 @@ func (c *Client) Ingest(ctx context.Context, priv ed25519.PrivateKey, deviceID s
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
-		return protocol.Ack{}, fmt.Errorf("ingest rejected: status %d", resp.StatusCode)
+		return protocol.Ack{}, &httpStatusError{op: "ingest", status: resp.StatusCode}
 	}
 	var ack protocol.Ack
-	if err := json.NewDecoder(resp.Body).Decode(&ack); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&ack); err != nil {
 		return protocol.Ack{}, err
 	}
 	return ack, nil
@@ -213,12 +321,15 @@ func Run(ctx context.Context, client *Client, dir string, col Collector, interva
 	if err != nil {
 		return fmt.Errorf("not enrolled (missing %s): %w", deviceFileName, err)
 	}
-	_, priv, err := loadOrCreateKey(dir)
+	_, priv, err := loadKey(dir)
 	if err != nil {
-		return err
+		return fmt.Errorf("load identity key: %w", err)
 	}
 	if client.BaseURL == "" {
-		client.BaseURL = info.ServerURL
+		client.BaseURL = strings.TrimRight(info.ServerURL, "/")
+	}
+	if err := client.validateServerURL(); err != nil {
+		return err
 	}
 	spoolPath := filepath.Join(dir, spoolFileName)
 	interval := protocol.DefaultIntervalSecond
@@ -230,29 +341,51 @@ func Run(ctx context.Context, client *Client, dir string, col Collector, interva
 
 	var seq uint64
 	for {
-		// 1) Flush the offline spool, oldest first.
-		if ack, flushed, ferr := flushSpool(ctx, client, priv, info.DeviceID, spoolPath); ferr == nil && flushed {
-			if intervalOverride <= 0 && ack.IntervalSeconds > 0 {
-				interval = ack.IntervalSeconds
-			}
-		}
-
-		// 2) Collect and send the current report.
+		// 1) Collect current report before attempting network I/O.
 		seq++
 		rep := col.Collect()
 		rep.Seq = seq
-		ack, ierr := client.Ingest(ctx, priv, info.DeviceID, rep)
-		if ierr != nil {
+
+		// 2) Flush the offline spool, oldest first (capped per tick).
+		ack, flushed, moreSpool, ferr := flushSpool(ctx, client, priv, info.DeviceID, spoolPath)
+		if ferr != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
-			logger.Warn("ingest failed, spooling report", "err", ierr)
+			logger.Warn("spool flush failed, spooling live report", "err", ferr)
 			if serr := appendSpool(spoolPath, rep); serr != nil {
 				logger.Error("spool append failed", "err", serr)
 			}
-		} else if intervalOverride <= 0 && ack.IntervalSeconds > 0 && ack.IntervalSeconds != interval {
-			interval = ack.IntervalSeconds
-			logger.Info("report interval updated by server", "interval_seconds", interval)
+		} else {
+			if flushed && intervalOverride <= 0 {
+				if next := clampInterval(ack.IntervalSeconds); next > 0 && next != interval {
+					interval = next
+					logger.Info("report interval updated by server", "interval_seconds", interval)
+				}
+			}
+			if moreSpool {
+				// Preserve chronological FIFO order across bounded flush ticks.
+				if serr := appendSpool(spoolPath, rep); serr != nil {
+					logger.Error("spool append failed", "err", serr)
+				}
+			} else {
+				// 3) Send live report directly when spool is empty.
+				liveAck, ierr := client.Ingest(ctx, priv, info.DeviceID, rep)
+				if ierr != nil {
+					if ctx.Err() != nil {
+						return nil
+					}
+					logger.Warn("ingest failed, spooling report", "err", ierr)
+					if serr := appendSpool(spoolPath, rep); serr != nil {
+						logger.Error("spool append failed", "err", serr)
+					}
+				} else if intervalOverride <= 0 {
+					if next := clampInterval(liveAck.IntervalSeconds); next > 0 && next != interval {
+						interval = next
+						logger.Info("report interval updated by server", "interval_seconds", interval)
+					}
+				}
+			}
 		}
 
 		select {
@@ -263,20 +396,43 @@ func Run(ctx context.Context, client *Client, dir string, col Collector, interva
 	}
 }
 
-func flushSpool(ctx context.Context, client *Client, priv ed25519.PrivateKey, deviceID, spoolPath string) (protocol.Ack, bool, error) {
+func clampInterval(sec int) int {
+	if sec < protocol.MinIntervalSeconds {
+		return 0
+	}
+	if sec > protocol.MaxIntervalSeconds {
+		return protocol.MaxIntervalSeconds
+	}
+	return sec
+}
+
+func flushSpool(ctx context.Context, client *Client, priv ed25519.PrivateKey, deviceID, spoolPath string) (protocol.Ack, bool, bool, error) {
 	data, err := os.ReadFile(spoolPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return protocol.Ack{}, false, nil
+			return protocol.Ack{}, false, false, nil
 		}
-		return protocol.Ack{}, false, err
+		return protocol.Ack{}, false, false, err
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	var ack protocol.Ack
 	sent := 0
+	var remaining []string
 	for i, line := range lines {
+		if ctx.Err() != nil {
+			remaining = append(remaining, lines[i:]...)
+			_ = rewriteSpool(spoolPath, remaining)
+			return ack, sent > 0, len(remaining) > 0, ctx.Err()
+		}
 		if strings.TrimSpace(line) == "" {
 			continue
+		}
+		if sent >= maxSpoolFlushPerTick {
+			remaining = append(remaining, lines[i:]...)
+			if err := rewriteSpool(spoolPath, remaining); err != nil {
+				return ack, sent > 0, true, err
+			}
+			return ack, sent > 0, true, nil
 		}
 		var rep protocol.Report
 		if err := json.Unmarshal([]byte(line), &rep); err != nil {
@@ -284,16 +440,21 @@ func flushSpool(ctx context.Context, client *Client, priv ed25519.PrivateKey, de
 		}
 		a, err := client.Ingest(ctx, priv, deviceID, rep)
 		if err != nil {
-			if err := rewriteSpool(spoolPath, lines[i:]); err != nil {
-				return ack, sent > 0, err
+			var stErr *httpStatusError
+			if errors.As(err, &stErr) && stErr.status == http.StatusBadRequest {
+				continue // drop permanent 400 poison pill so later reports flush
 			}
-			return ack, sent > 0, nil
+			remaining = append(remaining, lines[i:]...)
+			if rerr := rewriteSpool(spoolPath, remaining); rerr != nil {
+				return ack, sent > 0, true, rerr
+			}
+			return ack, sent > 0, true, err
 		}
 		ack = a
 		sent++
 	}
 	_ = os.Remove(spoolPath)
-	return ack, sent > 0, nil
+	return ack, sent > 0, false, nil
 }
 
 func appendSpool(path string, rep protocol.Report) error {
@@ -312,26 +473,29 @@ func appendSpool(path string, rep protocol.Report) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	// Enforce the size cap by dropping the oldest lines.
+	// Enforce the size cap with low-water trim so each subsequent append does not rewrite the full spool.
 	if st, err := os.Stat(path); err == nil && st.Size() > maxSpoolBytes {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
 		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-		for len(lines) > 0 && totalBytes(lines) > maxSpoolBytes {
+		for len(lines) > 0 && totalBytes(lines) > trimSpoolBytes {
 			lines = lines[1:]
 		}
-		return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+		return rewriteSpool(path, lines)
 	}
 	return nil
 }
 
 func rewriteSpool(path string, lines []string) error {
 	if len(lines) == 0 {
-		return os.Remove(path)
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
 	}
-	return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+	return writeSecretFile(path, []byte(strings.Join(lines, "\n")+"\n"))
 }
 
 func totalBytes(lines []string) int {
