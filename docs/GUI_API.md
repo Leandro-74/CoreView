@@ -32,9 +32,10 @@ and must never depend on server internals.
   MUST include `X-CoreView-Request: 1` (the server returns `403`
   without it).
 - Admin endpoints share an IP rate limit of **120 requests/minute**
-  (`adminRatePerMinute`). The dashboard must poll conservatively (e.g.
-  5 s default, visibility-paused, fetching only active-view endpoints)
-  and back off on `429`.
+  (`adminRatePerMinute`). The dashboard matches the server's
+  `report_interval_seconds` (1 s default), pauses when the tab is hidden,
+  uses 1-request-per-tick incremental fast polling plus a 10 s slow
+  metadata cadence, and backs off on `429`.
 
 ## Devices, Metrics & Timeline (`docs/CONTRACT.md`, #6, #8)
 

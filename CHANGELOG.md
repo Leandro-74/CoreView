@@ -34,3 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with status dots, fleet/device overview, interactive SVG metric charts,
   timeline, incident inbox with ack/snooze/silence, alert rules CRUD,
   QR device enrollment, and settings workspace) plus `GET /api/v1/auth/status` (#4).
+- Web dashboard refinement: pure achromatic neutral light/dark surfaces,
+  dashboard polling unified with `report_interval_seconds`, semantic
+  link navigation with URL query state, accessibility and `Intl`
+  formatting pass, and backend handoff documentation in `docs/GUI_CHANGES.md` (#16).
