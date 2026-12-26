@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"strconv"
@@ -222,7 +223,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(req.DeviceName)
-	if name == "" || len(name) > protocol.MaxDeviceNameLength || req.Code == "" || len(req.Code) > 256 {
+	if name == "" || len(name) > protocol.MaxDeviceNameLength || req.Code == "" || len(req.Code) > 256 || hasControlChars(name) {
 		writeError(w, http.StatusBadRequest, "invalid enrollment request")
 		return
 	}
@@ -264,8 +265,12 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 
 // recordIngestEvent stores a CONTRACT.md ingest event on a
 // best-effort basis: failing to record never changes the response
-// already determined for the request.
+// already determined for the request. Repeated identical rejection
+// reasons are debounced to prevent SQLite write flooding.
 func (s *Server) recordIngestEvent(deviceID, typ, reason string, data map[string]any) {
+	if reason != "" && !s.limiter.allow("ingest-ev:"+deviceID+":"+typ+":"+reason, 1, time.Minute) {
+		return
+	}
 	if data == nil {
 		data = map[string]any{}
 	}
@@ -279,6 +284,10 @@ func (s *Server) recordIngestEvent(deviceID, typ, reason string, data map[string
 }
 
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
+	if !s.limiter.allow("ingest-ip:"+remoteIP(r), ingestRatePerMinute, time.Minute) {
+		writeError(w, http.StatusTooManyRequests, "rate limited")
+		return
+	}
 	deviceID := r.Header.Get(protocol.HeaderDeviceID)
 	tsRaw := r.Header.Get(protocol.HeaderTimestamp)
 	sigHex := r.Header.Get(protocol.HeaderSignature)
@@ -299,15 +308,16 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	if !s.limiter.allow("ingest:"+deviceID, ingestRatePerMinute, time.Minute) {
-		s.recordIngestEvent(deviceID, "ingest_rejected", "rate_limited", nil)
-		writeError(w, http.StatusTooManyRequests, "rate limited")
-		return
-	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.cfg.MaxBodyBytes))
 	if err != nil {
-		s.recordIngestEvent(deviceID, "ingest_rejected", "request_too_large", nil)
-		writeError(w, http.StatusRequestEntityTooLarge, "request too large")
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			s.recordIngestEvent(deviceID, "ingest_rejected", "request_too_large", nil)
+			writeError(w, http.StatusRequestEntityTooLarge, "request too large")
+			return
+		}
+		s.recordIngestEvent(deviceID, "ingest_rejected", "invalid_report", nil)
+		writeError(w, http.StatusBadRequest, "invalid report")
 		return
 	}
 	pub, err := protocol.DecodePublicKey(dev.PublicKeyB64)
@@ -325,10 +335,20 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
+	if !s.limiter.allow("ingest:"+deviceID, ingestRatePerMinute, time.Minute) {
+		s.recordIngestEvent(deviceID, "ingest_rejected", "rate_limited", nil)
+		writeError(w, http.StatusTooManyRequests, "rate limited")
+		return
+	}
 	var rep protocol.Report
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&rep); err != nil {
+		s.recordIngestEvent(deviceID, "ingest_rejected", "invalid_report", nil)
+		writeError(w, http.StatusBadRequest, "invalid report")
+		return
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		s.recordIngestEvent(deviceID, "ingest_rejected", "invalid_report", nil)
 		writeError(w, http.StatusBadRequest, "invalid report")
 		return
@@ -453,15 +473,38 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
+func hasControlChars(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
 func decodeStrict(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, "content-type must be application/json")
+		return false
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))
 	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "request too large")
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request too large")
+			return false
+		}
+		writeError(w, http.StatusBadRequest, "invalid json")
 		return false
 	}
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return false
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, "invalid json")
 		return false
 	}
@@ -490,6 +533,8 @@ func remoteIP(r *http.Request) string {
 // limiter is a minimal fixed-window in-process rate limiter.
 // It is intentionally simple: per-IP/per-device abuse caps for a
 // small self-hosted deployment, not a distributed limiter.
+const maxLimiterEntries = 10000
+
 type limiter struct {
 	mu   sync.Mutex
 	hits map[string]windowHit
@@ -497,12 +542,38 @@ type limiter struct {
 }
 
 type windowHit struct {
-	start time.Time
-	count int
+	start     time.Time
+	expiresAt time.Time
+	count     int
 }
 
 func newLimiter(now func() time.Time) *limiter {
 	return &limiter{hits: make(map[string]windowHit), now: now}
+}
+
+func (l *limiter) sweepLocked(now time.Time) {
+	for k, h := range l.hits {
+		if !now.Before(h.expiresAt) {
+			delete(l.hits, k)
+		}
+	}
+	for len(l.hits) >= maxLimiterEntries {
+		var oldestKey string
+		var oldestStart time.Time
+		first := true
+		for k, h := range l.hits {
+			if first || h.start.Before(oldestStart) {
+				oldestKey = k
+				oldestStart = h.start
+				first = false
+			}
+		}
+		if !first {
+			delete(l.hits, oldestKey)
+		} else {
+			break
+		}
+	}
 }
 
 func (l *limiter) allow(key string, limit int, window time.Duration) bool {
@@ -510,8 +581,11 @@ func (l *limiter) allow(key string, limit int, window time.Duration) bool {
 	defer l.mu.Unlock()
 	now := l.now()
 	h, ok := l.hits[key]
-	if !ok || now.Sub(h.start) >= window {
-		l.hits[key] = windowHit{start: now, count: 1}
+	if !ok || !now.Before(h.expiresAt) {
+		if !ok && len(l.hits) >= 1024 {
+			l.sweepLocked(now)
+		}
+		l.hits[key] = windowHit{start: now, expiresAt: now.Add(window), count: 1}
 		return true
 	}
 	if h.count >= limit {

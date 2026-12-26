@@ -210,7 +210,11 @@ func (s *Server) sessionPrincipal(r *http.Request) (store.SessionUser, bool) {
 }
 
 func (s *Server) bearerValid(r *http.Request) bool {
-	token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return false
+	}
+	token = strings.TrimSpace(token)
 	if token == "" {
 		return false
 	}
@@ -298,8 +302,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	normalized := store.NormalizeUsername(req.Username)
-	if !s.limiter.allow("login-ip:"+remoteIP(r), loginIPLimit, time.Minute) ||
-		!s.limiter.allow("login-user:"+normalized, loginUserLimit, time.Minute) {
+	if !s.limiter.allow("login-ip:"+remoteIP(r), loginIPLimit, time.Minute) {
+		writeError(w, http.StatusTooManyRequests, "rate limited")
+		return
+	}
+	if store.ValidUsername(normalized) && !s.limiter.allow("login-user:"+normalized, loginUserLimit, time.Minute) {
 		writeError(w, http.StatusTooManyRequests, "rate limited")
 		return
 	}
@@ -360,6 +367,11 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
+	if !s.limiter.allow("pw-ip:"+remoteIP(r), loginIPLimit, time.Minute) ||
+		!s.limiter.allow("pw-user:"+su.User.ID, loginUserLimit, time.Minute) {
+		writeError(w, http.StatusTooManyRequests, "rate limited")
+		return
+	}
 	var req passwordChangeRequest
 	if !decodeStrict(w, r, &req, 4*1024) {
 		return
@@ -386,9 +398,9 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 	}
 	// Rotation on privilege change: mint the replacement first,
 	// revoke every other session, then hand out the new cookie.
-	token, newHash, err := newSessionToken()
+	newHash, err := s.createSessionToken(w, r, su.User.ID)
 	if err != nil {
-		s.cfg.Logger.Error("session rotation failed", "err", err)
+		s.cfg.Logger.Error("session rotation create failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -397,15 +409,5 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	expires := now.Add(sessionAbsoluteTTL)
-	if err := s.cfg.Store.CreateSession(store.Session{
-		IDHash: newHash, UserID: su.User.ID, CreatedAt: now,
-		ExpiresAt: expires, LastSeenAt: now, UserAgent: r.UserAgent(),
-	}); err != nil {
-		s.cfg.Logger.Error("session rotation create failed", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	s.setSessionCookie(w, r, token, expires)
 	writeJSON(w, http.StatusOK, map[string]any{"username": su.User.Username})
 }

@@ -350,3 +350,35 @@ func TestPasswordPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestPasswordChangeRateLimit(t *testing.T) {
+	now := time.Now().UTC()
+	_, ts, _ := setupWithClock(t, func() time.Time { return now })
+	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
+	cookie := sessionCookie(t, resp)
+	resp.Body.Close()
+
+	for i := 0; i < loginUserLimit; i++ {
+		body, _ := json.Marshal(map[string]string{
+			"current_password": "wrong-password-1!",
+			"new_password":     "CoreView-Pass2!",
+		})
+		r := authDo(t, ts, http.MethodPost, "/api/v1/auth/password", body,
+			[]*http.Cookie{cookie}, map[string]string{"X-CoreView-Request": "1"})
+		r.Body.Close()
+		if r.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("attempt %d status = %d, want 401", i, r.StatusCode)
+		}
+	}
+	body, _ := json.Marshal(map[string]string{
+		"current_password": "CoreView-Pass1!",
+		"new_password":     "CoreView-Pass2!",
+	})
+	r := authDo(t, ts, http.MethodPost, "/api/v1/auth/password", body,
+		[]*http.Cookie{cookie}, map[string]string{"X-CoreView-Request": "1"})
+	r.Body.Close()
+	if r.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("throttled password change = %d, want 429", r.StatusCode)
+	}
+}

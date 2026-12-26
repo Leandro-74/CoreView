@@ -299,3 +299,68 @@ func TestBadSignatureRejected(t *testing.T) {
 		t.Fatalf("bad signature status = %d, want 401", resp.StatusCode)
 	}
 }
+
+func TestStrictJSONContentTypeTrailingAndIngestOrder(t *testing.T) {
+	srv, ts := setup(t)
+	// Reject text/plain and trailing JSON on admin/auth routes.
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/auth/setup",
+		bytes.NewBufferString(`{"username":"admin","password":"CoreView-Pass1!"}`))
+	req.Header.Set("Content-Type", "text/plain")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnsupportedMediaType {
+		t.Fatalf("text/plain setup status = %d, want 415", resp.StatusCode)
+	}
+
+	resp = adminDo(t, ts, http.MethodPut, "/api/v1/admin/settings",
+		[]byte(`{"report_interval_seconds":5}{"extra":1}`))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("trailing JSON status = %d, want 400", resp.StatusCode)
+	}
+
+	// Bearer requires Bearer scheme.
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/v1/admin/settings", nil)
+	req.Header.Set("Authorization", testAdminToken)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("raw token without Bearer scheme status = %d, want 401", resp.StatusCode)
+	}
+
+	// Unauthenticated ingest with bad sig must not burn per-device quota.
+	code := createCode(t, ts)
+	devID, priv, _ := enrollAgent(t, ts, code, "dos-target")
+	for i := 0; i < ingestRatePerMinute+5; i++ {
+		srv.limiter.mu.Lock()
+		delete(srv.limiter.hits, "ingest-ip:127.0.0.1")
+		delete(srv.limiter.hits, "ingest-ip:::1")
+		srv.limiter.mu.Unlock()
+		badReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/ingest", bytes.NewBufferString(`{}`))
+		badReq.Header.Set(protocol.HeaderDeviceID, devID)
+		badReq.Header.Set(protocol.HeaderTimestamp, itoa(time.Now().UnixNano()))
+		badReq.Header.Set(protocol.HeaderSignature, "deadbeef")
+		r, err := http.DefaultClient.Do(badReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+	}
+	srv.limiter.mu.Lock()
+	delete(srv.limiter.hits, "ingest-ip:127.0.0.1")
+	delete(srv.limiter.hits, "ingest-ip:::1")
+	srv.limiter.mu.Unlock()
+	good := ingest(t, ts, devID, priv, protocol.Report{
+		BootID: "b", AgentStartID: "s", Seq: 1, CollectedAt: time.Now().UTC(), UptimeSecs: 1,
+	})
+	good.Body.Close()
+	if good.StatusCode != http.StatusOK {
+		t.Fatalf("legitimate ingest after bad-sig flood = %d, want 200", good.StatusCode)
+	}
+}
