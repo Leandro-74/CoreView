@@ -43,6 +43,27 @@ func (s *Server) EvaluateAlerts(now time.Time) error {
 			return err
 		}
 	}
+	ruleByID := make(map[string]store.Rule, len(rules))
+	for _, rule := range rules {
+		ruleByID[rule.ID] = rule
+	}
+	active, err := s.cfg.Store.ListActiveIncidents()
+	if err != nil {
+		return err
+	}
+	for _, inc := range active {
+		r, ok := ruleByID[inc.RuleID]
+		stale := !ok || !r.Enabled ||
+			(r.DeviceID != "" && r.DeviceID != inc.DeviceID) ||
+			(r.Type == store.RuleTypeMetricThreshold && (inc.Dimension != r.Metric || r.Metric != inc.Metric)) ||
+			(r.Type == store.RuleTypeHeartbeatLoss && inc.Dimension != "contact")
+		if stale {
+			if rerr := s.cfg.Store.ResolveIncident(inc.ID, now); rerr != nil &&
+				!errors.Is(rerr, store.ErrNotFound) && !errors.Is(rerr, store.ErrInvalidIncidentAction) {
+				return rerr
+			}
+		}
+	}
 	// Heartbeat rules first so inhibition knows host-down devices.
 	sort.SliceStable(rules, func(i, j int) bool {
 		return rules[i].Type == store.RuleTypeHeartbeatLoss &&
@@ -120,6 +141,13 @@ func metricValue(rep *protocol.Report, metric string) *float64 {
 }
 
 func (s *Server) evalMetric(rule store.Rule, st store.DerivedState, rep *protocol.Report, inhibited bool, now time.Time) error {
+	if st.ContactState == store.ContactRetired {
+		_, err := s.evalIncident(rule, st, rule.Metric, nil, false, true, true, now)
+		return err
+	}
+	if st.ContactState == store.ContactUnresponsive || st.ContactState == store.ContactUnknownNeverSeen {
+		return nil // stale or missing sample: hold state until device reports again
+	}
 	v := metricValue(rep, rule.Metric)
 	if v == nil {
 		return nil // metric absent on this device: never fabricate
@@ -127,9 +155,13 @@ func (s *Server) evalMetric(rule store.Rule, st store.DerivedState, rep *protoco
 	firingCond := compareValue(*v, rule.Operator, rule.Threshold)
 	recoveryCond := false
 	switch rule.Operator {
-	case "gte", "gt":
+	case "gt":
+		recoveryCond = *v <= rule.Threshold-rule.Hysteresis
+	case "gte":
 		recoveryCond = *v < rule.Threshold-rule.Hysteresis
-	case "lt", "lte":
+	case "lt":
+		recoveryCond = *v >= rule.Threshold+rule.Hysteresis
+	case "lte":
 		recoveryCond = *v > rule.Threshold+rule.Hysteresis
 	}
 	_, err := s.evalIncident(rule, st, rule.Metric, v, firingCond, recoveryCond, inhibited, now)
@@ -141,14 +173,20 @@ func (s *Server) evalHeartbeat(rule store.Rule, st store.DerivedState, now time.
 	// the alert gate adds the remaining alert_after delta.
 	alertAt := st.ContactSince.Add(st.Thresholds.AlertAfter - st.Thresholds.UnresponsiveAfter)
 	firingCond := st.ContactState == store.ContactUnresponsive && !now.Before(alertAt)
-	recoveryCond := st.ContactState != store.ContactUnresponsive
+	bootGrace := !s.cfg.BootTime.IsZero() && !s.cfg.BootTime.After(now) &&
+		(st.Device.LastSeenAt == nil || s.cfg.BootTime.After(*st.Device.LastSeenAt))
+	// Hold active heartbeat incidents during restart grace until a post-boot
+	// report arrives (or the device is retired / enters maintenance).
+	recoveryCond := st.ContactState != store.ContactUnresponsive &&
+		(!bootGrace || st.ContactState == store.ContactRetired || st.ContactState == store.ContactPausedExpected)
 	return s.evalIncident(rule, st, "contact", nil, firingCond, recoveryCond, false, now)
 }
 
 // notifySuppressed reports whether a notification must not be
 // emitted right now. Evaluation itself never stops: incidents
-// keep transitioning while emissions pause.
-func notifySuppressed(st store.DerivedState, inc *store.Incident, now time.Time) bool {
+// keep transitioning while emissions pause. Acknowledging suppresses
+// repeat firings, never the eventual resolution notice.
+func notifySuppressed(st store.DerivedState, inc *store.Incident, now time.Time, resolved bool) bool {
 	if st.ContactState == store.ContactRetired || st.ContactState == store.ContactPausedExpected {
 		return true
 	}
@@ -161,7 +199,7 @@ func notifySuppressed(st store.DerivedState, inc *store.Incident, now time.Time)
 	if inc == nil {
 		return false
 	}
-	if inc.AckedAt != nil {
+	if !resolved && inc.AckedAt != nil {
 		return true
 	}
 	if inc.SilenceUntil != nil && now.Before(*inc.SilenceUntil) {
@@ -221,37 +259,31 @@ func (s *Server) evalIncident(rule store.Rule, st store.DerivedState, dimension 
 			}
 			inc.ClearSince = nil
 		}
-		suppressed := inhibited || notifySuppressed(st, &inc, now)
-		if !suppressed {
-			due := inc.NotifyCount == 0 || inc.LastNotifiedAt == nil ||
-				now.Sub(*inc.LastNotifiedAt) >= time.Duration(rule.RepeatIntervalSeconds)*time.Second
-			if due {
-				kind := store.NotifyRepeat
-				if inc.NotifyCount == 0 {
-					kind = store.NotifyFired
-				}
-				if err := s.emitNotification(rule, st, inc, kind, value, now); err != nil {
-					return false, err
-				}
-			}
+		if err := s.maybeEmitAlertNotification(rule, st, inc, value, inhibited, now); err != nil {
+			return false, err
 		}
 		return true, nil
 	}
 	if !found {
 		return false, nil
 	}
+	if inc.State == store.IncidentPending {
+		// Pending requires continuous breach for `for_seconds`; dipping
+		// below threshold (even inside hysteresis) clears pending state.
+		return false, s.cfg.Store.ResolveIncident(inc.ID, now)
+	}
 	if recoveryCond {
-		if inc.State == store.IncidentPending {
-			return false, s.cfg.Store.ResolveIncident(inc.ID, now)
-		}
-		if inc.ClearSince == nil {
-			if err := s.cfg.Store.MarkIncidentClearSince(inc.ID, now); err != nil {
-				return false, err
+		keepFor := time.Duration(rule.KeepFiringForSeconds) * time.Second
+		if keepFor > 0 {
+			if inc.ClearSince == nil {
+				if err := s.cfg.Store.MarkIncidentClearSince(inc.ID, now); err != nil {
+					return false, err
+				}
+				return true, nil
 			}
-			return true, nil
-		}
-		if now.Sub(*inc.ClearSince) < time.Duration(rule.KeepFiringForSeconds)*time.Second {
-			return true, nil
+			if now.Sub(*inc.ClearSince) < keepFor {
+				return true, nil
+			}
 		}
 		notifyCount := inc.NotifyCount
 		if err := s.cfg.Store.ResolveIncident(inc.ID, now); err != nil {
@@ -259,24 +291,44 @@ func (s *Server) evalIncident(rule store.Rule, st store.DerivedState, dimension 
 		}
 		// No stale dumps: a condition that cleared while suppressed
 		// (silence/maintenance/inhibition) resolves silently.
-		if notifyCount > 0 && !inhibited && !notifySuppressed(st, &inc, now) {
+		if notifyCount > 0 && !inhibited && !notifySuppressed(st, &inc, now, true) {
 			if err := s.emitNotification(rule, st, inc, store.NotifyResolved, value, now); err != nil {
 				return false, err
 			}
 		}
 		return false, nil
 	}
-	// Hysteresis band: neither firing nor recovered. Stay firing
-	// and restart the keep_firing clock.
+	// Hysteresis band: neither firing nor recovered. Stay firing,
+	// restart keep_firing, and keep initial/repeat cadence alive.
 	if err := s.cfg.Store.TouchIncident(inc.ID, now, value); err != nil {
 		return false, err
 	}
-	if inc.State == store.IncidentFiring && inc.ClearSince != nil {
+	if inc.ClearSince != nil {
 		if err := s.cfg.Store.ClearIncidentClearSince(inc.ID, now); err != nil {
 			return false, err
 		}
+		inc.ClearSince = nil
 	}
-	return inc.State == store.IncidentFiring, nil
+	if err := s.maybeEmitAlertNotification(rule, st, inc, value, inhibited, now); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Server) maybeEmitAlertNotification(rule store.Rule, st store.DerivedState, inc store.Incident, value *float64, inhibited bool, now time.Time) error {
+	if inhibited || notifySuppressed(st, &inc, now, false) {
+		return nil
+	}
+	due := inc.NotifyCount == 0 || inc.LastNotifiedAt == nil ||
+		now.Sub(*inc.LastNotifiedAt) >= time.Duration(rule.RepeatIntervalSeconds)*time.Second
+	if !due {
+		return nil
+	}
+	kind := store.NotifyRepeat
+	if inc.NotifyCount == 0 {
+		kind = store.NotifyFired
+	}
+	return s.emitNotification(rule, st, inc, kind, value, now)
 }
 
 func formatMetricValue(metric string, v float64) string {

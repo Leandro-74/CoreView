@@ -141,12 +141,29 @@ func (s *Server) handleUpdateRule(w http.ResponseWriter, r *http.Request) {
 		s.ruleWriteError(w, err, id)
 		return
 	}
+	if req.DeviceID != "" {
+		if _, err := s.cfg.Store.GetDevice(req.DeviceID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				writeError(w, http.StatusNotFound, "device not found")
+				return
+			}
+			s.cfg.Logger.Error("get device failed", "err", err)
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+	}
 	rule := req.toRule(id)
 	rule.CreatedAt = existing.CreatedAt
 	updated, err := s.cfg.Store.UpdateRule(rule)
 	if err != nil {
 		s.ruleWriteError(w, err, id)
 		return
+	}
+	if !updated.Enabled || updated.DeviceID != existing.DeviceID || updated.Type != existing.Type ||
+		(updated.Type == store.RuleTypeMetricThreshold && updated.Metric != existing.Metric) {
+		if _, rerr := s.cfg.Store.ResolveActiveIncidentsForRule(updated.ID, s.cfg.Now().UTC()); rerr != nil {
+			s.cfg.Logger.Error("resolve updated rule incidents failed", "rule_id", id, "err", rerr)
+		}
 	}
 	writeJSON(w, http.StatusOK, toRuleView(updated))
 }

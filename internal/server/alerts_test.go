@@ -118,12 +118,14 @@ func TestAlertDedupRepeatAndSilenceExpiry(t *testing.T) {
 	if err := st.SilenceIncident(inc.ID, base.Add(5*time.Minute), "planned work", base); err != nil {
 		t.Fatal(err)
 	}
+	insertCPUAt(t, st, deviceID, 2, base.Add(2*time.Minute), 95)
 	if err := srv.EvaluateAlerts(base.Add(2 * time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if rows := pendingKinds(t, st, base); len(rows) != 1 {
 		t.Fatalf("silenced repeat emitted: %+v", rows)
 	}
+	insertCPUAt(t, st, deviceID, 3, base.Add(6*time.Minute), 95)
 	if err := srv.EvaluateAlerts(base.Add(6 * time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -351,4 +353,152 @@ func TestAlertsHTTPAPI(t *testing.T) {
 	if iview.RuleID != "" {
 		t.Fatalf("incident rule_id after delete = %q, want cleared", iview.RuleID)
 	}
+}
+
+func TestAlertReviewFixes(t *testing.T) {
+	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+
+	t.Run("restart boot grace does not falsely resolve active heartbeat incident", func(t *testing.T) {
+		boot := time.Time{}
+		srv, ts, st := setupWithClock(t, func() time.Time { return base })
+		dev, _, _ := enrollAgent(t, ts, createCode(t, ts), "srv-hb")
+		if err := st.SetDeviceClass(dev, store.DeviceClassServer); err != nil {
+			t.Fatal(err)
+		}
+		insertCPUAt(t, st, dev, 1, base, 10)
+		// Fire heartbeat alert at +6m.
+		if err := srv.EvaluateAlerts(base.Add(6 * time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		inc, found, _ := st.GetActiveIncident("heartbeat-loss-default|" + dev + "|contact")
+		if !found || inc.State != store.IncidentFiring {
+			t.Fatalf("heartbeat incident = %+v found=%v, want firing", inc, found)
+		}
+		// Server restarts at +7m; device still silent. Evaluate during boot grace.
+		boot = base.Add(7 * time.Minute)
+		srv.cfg.BootTime = boot
+		if err := srv.EvaluateAlerts(boot.Add(30 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		inc, found, _ = st.GetActiveIncident("heartbeat-loss-default|" + dev + "|contact")
+		if !found || inc.State != store.IncidentFiring {
+			t.Fatalf("after restart grace incident = %+v found=%v, want still firing", inc, found)
+		}
+		for _, n := range pendingKinds(t, st, base) {
+			if n.Kind == store.NotifyResolved {
+				t.Fatalf("restart grace emitted false resolved notice: %+v", n)
+			}
+		}
+	})
+
+	t.Run("zero keep_firing resolves immediately and ack still sends resolved", func(t *testing.T) {
+		srv, ts, st := setupWithClock(t, func() time.Time { return base })
+		dev, _, _ := enrollAgent(t, ts, createCode(t, ts), "srv-kf")
+		rule, err := st.CreateRule(store.Rule{
+			Name: "cpu-gt", DeviceID: dev, Type: store.RuleTypeMetricThreshold,
+			Metric: "cpu_percent", Operator: "gt", Threshold: 90,
+			Severity: store.SeverityWarning, ForSeconds: 0, Hysteresis: 0,
+			KeepFiringForSeconds: 0, RepeatIntervalSeconds: 3600, Enabled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		insertCPUAt(t, st, dev, 1, base, 95)
+		if err := srv.EvaluateAlerts(base); err != nil {
+			t.Fatal(err)
+		}
+		inc, found, _ := st.GetActiveIncident(incidentFingerprint(rule, dev, "cpu_percent"))
+		if !found {
+			t.Fatal("incident did not fire")
+		}
+		if err := st.AckIncident(inc.ID, base.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		// Exact threshold (90) on gt with hysteresis=0 must clear immediately.
+		insertCPUAt(t, st, dev, 2, base.Add(5*time.Second), 90)
+		if err := srv.EvaluateAlerts(base.Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, still, _ := st.GetActiveIncident(incidentFingerprint(rule, dev, "cpu_percent")); still {
+			t.Fatal("incident with KeepFiringForSeconds=0 not resolved on first clear tick")
+		}
+		rows := pendingKinds(t, st, base)
+		if len(rows) != 2 || rows[1].Kind != store.NotifyResolved {
+			t.Fatalf("acked incident did not emit resolved notice: %+v", rows)
+		}
+	})
+
+	t.Run("pending drops inside hysteresis band and disables resolve active incident", func(t *testing.T) {
+		srv, ts, st := setupWithClock(t, func() time.Time { return base })
+		dev, _, _ := enrollAgent(t, ts, createCode(t, ts), "srv-pend")
+		rule, err := st.CreateRule(store.Rule{
+			Name: "cpu-sust", DeviceID: dev, Type: store.RuleTypeMetricThreshold,
+			Metric: "cpu_percent", Operator: "gte", Threshold: 90,
+			Severity: store.SeverityWarning, ForSeconds: 60, Hysteresis: 5,
+			RepeatIntervalSeconds: 3600, Enabled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fp := incidentFingerprint(rule, dev, "cpu_percent")
+		insertCPUAt(t, st, dev, 1, base, 95)
+		if err := srv.EvaluateAlerts(base); err != nil {
+			t.Fatal(err)
+		}
+		// Drop to 88 (below 90, inside hysteresis band) while still pending -> resets pending.
+		insertCPUAt(t, st, dev, 2, base.Add(30*time.Second), 88)
+		if err := srv.EvaluateAlerts(base.Add(30 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, found, _ := st.GetActiveIncident(fp); found {
+			t.Fatal("pending incident stayed active inside hysteresis band")
+		}
+		// Re-breach for 0s with update to rule -> disable resolves active incident.
+		rule.ForSeconds = 0
+		if _, err := st.UpdateRule(rule); err != nil {
+			t.Fatal(err)
+		}
+		insertCPUAt(t, st, dev, 3, base.Add(40*time.Second), 95)
+		if err := srv.EvaluateAlerts(base.Add(40 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		updateBody := []byte(`{"name":"cpu-sust","device_id":"missing-dev","type":"metric_threshold","metric":"cpu_percent","operator":"gte","threshold":90,"severity":"warning","for_seconds":0,"hysteresis":5,"repeat_interval_seconds":3600,"enabled":true}`)
+		resp := adminDo(t, ts, http.MethodPut, "/api/v1/alert-rules/"+rule.ID, updateBody)
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("update missing device status = %d, want 404", resp.StatusCode)
+		}
+		resp.Body.Close()
+		disableBody := []byte(`{"name":"cpu-sust","device_id":"` + dev + `","type":"metric_threshold","metric":"cpu_percent","operator":"gte","threshold":90,"severity":"warning","for_seconds":0,"hysteresis":5,"repeat_interval_seconds":3600,"enabled":false}`)
+		resp = adminDo(t, ts, http.MethodPut, "/api/v1/alert-rules/"+rule.ID, disableBody)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("disable rule status = %d", resp.StatusCode)
+		}
+		resp.Body.Close()
+		if _, found, _ := st.GetActiveIncident(fp); found {
+			t.Fatal("disabling rule left active incident behind")
+		}
+	})
+
+	t.Run("stale metric on unresponsive device does not fire", func(t *testing.T) {
+		srv, ts, st := setupWithClock(t, func() time.Time { return base })
+		dev, _, _ := enrollAgent(t, ts, createCode(t, ts), "srv-unresp")
+		rule, err := st.CreateRule(store.Rule{
+			Name: "cpu-unresp", DeviceID: dev, Type: store.RuleTypeMetricThreshold,
+			Metric: "cpu_percent", Operator: "gte", Threshold: 90,
+			Severity: store.SeverityWarning, ForSeconds: 0,
+			RepeatIntervalSeconds: 3600, Enabled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		insertCPUAt(t, st, dev, 1, base, 95)
+		// Device went silent > UnresponsiveAfter (3m for notebook) before rule evaluation.
+		if err := srv.EvaluateAlerts(base.Add(5 * time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		fp := incidentFingerprint(rule, dev, "cpu_percent")
+		if _, found, _ := st.GetActiveIncident(fp); found {
+			t.Fatal("stale metric on unresponsive device unexpectedly opened an incident")
+		}
+	})
 }
