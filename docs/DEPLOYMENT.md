@@ -7,7 +7,9 @@ itself — never in a container.
 
 ## Verify downloads
 
-Every release ships `SHA256SUMS` next to the archives:
+Every release ships `SHA256SUMS` next to the server/agent archives,
+plus `desktop-linux.sha256`, `desktop-windows.sha256`, and
+`android.sha256` alongside the desktop installers and Android APK:
 
 ```bash
 sha256sum -c SHA256SUMS          # Linux/macOS
@@ -129,6 +131,9 @@ cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 Ensure `coreview-agent` (`coreview-agent.exe` on Windows) is placed next
 to the desktop executable, on `PATH`, or referenced via `COREVIEW_AGENT_BIN`.
+Tagged releases built by `.github/workflows/release.yml` automatically
+bundle `coreview-agent` as a sidecar inside the `.deb`, `.AppImage`,
+`.msi`, and NSIS `.exe` installers using `tauri.release.conf.json`.
 
 ## Android companion app (`android/`, #15)
 
@@ -136,15 +141,24 @@ The native Kotlin/Compose Android app runs `WorkManager` periodic
 background collection (15 min default, restarting at boot via
 `BOOT_COMPLETED`) with an explicit opt-in Foreground Service mode, stores
 the Ed25519 key seed encrypted under `AndroidKeyStore`, supports CameraX
-QR code enrollment from Web Admin, and includes a read-only `viewer`
-monitoring dashboard.
+QR code enrollment from Web Admin, includes `en` and `pt-BR` UI
+localization, and provides a read-only `viewer` monitoring dashboard.
+After enrolling an Android device, assign its profile (`android_economical`
+or `android_fgs`) in Web Admin **Settings → Devices** (`PUT
+/api/v1/admin/devices/{id}/class`) so server offline timers match mobile
+cadence.
 
 Build a debug APK locally with JDK 17 and Gradle 8.11+ (with the Android
-SDK installed, or inspect the CI `android` job output):
+SDK installed, or download the APK attached to each tagged GitHub release):
 
 ```bash
 gradle -p android testDebugUnitTest assembleDebug
 ```
+
+When `COREVIEW_ANDROID_KEYSTORE_B64`, `COREVIEW_ANDROID_KEYSTORE_PASSWORD`,
+`COREVIEW_ANDROID_KEY_ALIAS`, and `COREVIEW_ANDROID_KEY_PASSWORD` are set
+in GitHub release secrets, tagged releases produce a release-signed APK;
+otherwise the workflow publishes the debug-signed APK for sideloading.
 
 ## Backup before upgrading
 

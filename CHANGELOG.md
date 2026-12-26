@@ -74,6 +74,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   profile selector in WebUI Settings → Devices) supporting
   `notebook_desktop`, `server`, `android_economical`, and `android_fgs`
   timer profiles (#31).
+- Full English and Brazilian Portuguese (`en` / `pt-BR`) localization
+  across the Android Jetpack Compose UI (#15).
+- Release workflow expansion (`.github/workflows/release.yml`): Linux
+  (`.deb`, `.AppImage`) and Windows (`.msi`, NSIS `.exe`) desktop
+  installers bundling `coreview-agent` as a sidecar, plus Android APK
+  release artifacts with optional release signing and SHA-256
+  checksums (#32).
 
 ### Fixed
 

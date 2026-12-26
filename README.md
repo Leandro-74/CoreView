@@ -33,13 +33,13 @@ Implemented in the base:
 - Generate daily digests and weekly summaries, and ping an optional external dead-man watchdog.
 - Log in to the dashboard with an account password (Argon2id + server-side sessions); the admin token still serves API/scripts.
 - Use the embedded web dashboard GUI (light/dark/system themes, customizable accent colors, English/Portuguese UI, device selector with active status dots, interactive SVG metric charts, timeline, incident inbox, alert rules editor, QR device enrollment, and settings).
-- Run the Tauri v2 desktop companion app (`apps/desktop/`) on Linux and Windows with system tray support, local `coreview-agent` enrollment and boot-time service management, and a read-only viewer dashboard.
-- Use the Android Kotlin/Compose app (`android/`, `#15`) with WorkManager periodic background telemetry (opt-in Foreground Service), Keystore-protected Ed25519 identity, QR enrollment, and a read-only viewer dashboard.
+- Run the Tauri v2 desktop companion app (`apps/desktop/`) on Linux and Windows with system tray support, local `coreview-agent` enrollment and boot-time service management, and a read-only viewer dashboard (released as `.deb`, `.AppImage`, `.msi`, and NSIS installers bundling `coreview-agent` as a sidecar).
+- Use the Android Kotlin/Compose app (`android/`, `#15`, `en`/`pt-BR` UI) with WorkManager periodic background telemetry (opt-in Foreground Service), Keystore-protected Ed25519 identity, QR enrollment, and a read-only viewer dashboard; assign Android device profiles (`android_economical` / `android_fgs`) in Web Admin **Settings → Devices**.
 
 Still planned:
 
 - Multi-day OEM gap validation on physical Android devices (`#15`).
-- Signed release bundles and desktop installers.
+- GPG/Authenticode/Android release signing keys configured by the maintainer.
 
 ## Requirements
 

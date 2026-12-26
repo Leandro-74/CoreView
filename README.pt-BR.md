@@ -33,13 +33,13 @@ Implementado na base:
 - Gerar resumos diários e semanais, e pingar um dead-man switch externo opcional.
 - Entrar no painel com senha de conta (Argon2id + sessões no servidor); o token de administrador continua para API/scripts.
 - Usar o painel gráfico web embutido (temas claro/escuro/sistema, cores de destaque personalizáveis, interface em Inglês/Português, seletor de dispositivos com indicador de atividade, gráficos SVG interativos, linha do tempo, incidentes, regras de alerta, pareamento por QR Code e configurações).
-- Usar o aplicativo desktop Tauri v2 (`apps/desktop/`) no Linux e Windows com bandeja do sistema, inscrição local do `coreview-agent`, controle do serviço no boot e painel viewer somente leitura.
-- Usar o aplicativo Android em Kotlin/Compose (`android/`, `#15`) com telemetria em background via WorkManager (Foreground Service opt-in), identidade Ed25519 protegida por Keystore, inscrição via QR Code e painel viewer somente leitura.
+- Usar o aplicativo desktop Tauri v2 (`apps/desktop/`) no Linux e Windows com bandeja do sistema, inscrição local do `coreview-agent`, controle do serviço no boot e painel viewer somente leitura (publicado em instaladores `.deb`, `.AppImage`, `.msi` e NSIS com `coreview-agent` embutido).
+- Usar o aplicativo Android em Kotlin/Compose (`android/`, `#15`, interface em `en`/`pt-BR`) com telemetria em background via WorkManager (Foreground Service opt-in), identidade Ed25519 protegida por Keystore, inscrição via QR Code e painel viewer somente leitura; atribua o perfil Android (`android_economical` / `android_fgs`) no Admin Web em **Configurações → Dispositivos**.
 
 Ainda planejados:
 
 - Medição de lacunas em múltiplos dias em aparelhos Android físicos (`#15`).
-- Pacotes assinados e instaladores desktop.
+- Configuração das chaves de assinatura GPG/Authenticode/Android pelo mantenedor.
 
 ## Requisitos
 
