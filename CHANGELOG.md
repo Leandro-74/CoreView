@@ -57,3 +57,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on all dashboard responses with `style-src-attr` split,
   `X-Frame-Options: DENY`, enrollment codes cleared from the closed
   dialog DOM, and chart colors validated before interpolation (#19).
+- Dashboard password policy updated to require 8–256 characters with
+  uppercase, lowercase, digit, and special character requirements in
+  both server auth and embedded UI (#20).
+- Full-project security, correctness, and stability fixes across notify
+  channels (URL redaction, webhook SSRF pinning, SMTP injection/TLS/context
+  handling, retry caps and `RetryAfter` floor), server/CLI/backup
+  (strict JSON decoding, ingest signature-before-quota ordering, graceful
+  shutdown task tracking, immutable backup validation), SQLite store
+  (fixed-width UTC timestamps, open timeline gaps, expired maintenance
+  re-evaluation, aligned retention purge, session cleanup, incident
+  guards), alert evaluation & reports (restart-grace incident hold,
+  hysteresis/keep-firing edge cases, stale-metric guard, dead-man DB
+  error handling, continuous healthy weekly availability), collector &
+  agent (Linux guest CPU math, Windows `NtQuerySystemInformation` boot ID,
+  strict key loading, poison-pill spool drop, atomic low-water spool
+  compaction), and embedded WebUI lifecycle stability (#21, #22, #23, #24).

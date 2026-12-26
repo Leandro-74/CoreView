@@ -98,3 +98,29 @@ Zero external build or runtime dependencies (no Node/npm step,
      them read-only.
    - `device_class` (`server`, `notebook_desktop`, `android_*`) is displayed
      in device views, with no HTTP edit endpoint yet.
+
+## Dashboard Password Policy & Review Hardening (#20, #24)
+
+1. **Updated password policy (`internal/server/auth.go`, `internal/webui/static/js/password.js`)**:
+   - Minimum length reduced from 15 characters to 8 characters (maximum
+     256 characters), requiring at least one uppercase letter, one
+     lowercase letter, one digit, and one special character (punctuation
+     or symbol).
+   - Shared `password.js` client meter mirrors server validation across
+     First-Run Setup (`auth.js`) and Settings -> Account (`settings.js`)
+     with bilingual (`en` and `pt-BR`) inline checklist rules.
+2. **Frontend lifecycle and polling fixes (`internal/webui/static/js/`)**:
+   - Chart controllers are tracked and disposed via `disposeCharts()` on
+     route transitions, and `deriveNetworkRates()` computes delta time
+     from `collected_at` (with `ingested_at` fallback) to avoid spikes
+     from spooled backfill bursts.
+   - Modal backdrop listeners use a per-dialog `AbortController` without
+     `{ once: true }` so clicking inside a dialog never disables subsequent
+     backdrop dismissal, and `openRuleDialog` preserves unknown device IDs
+     outside the first 1000-device page.
+   - `state.js` resets store caches on logout/401, includes filter/window
+     parameters in staleness checks, avoids self-tripping `isStale()` on
+     missing-device auto-clear, and tracks `reportsMeta` across window
+     switches; `main.js` guards live poll renders against active `<select>`,
+     text selection, visible chart tooltips, and busy action buttons while
+     clearing `?device=` consistently on `hashchange`.
