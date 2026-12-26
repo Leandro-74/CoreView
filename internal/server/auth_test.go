@@ -497,6 +497,7 @@ func TestViewerLoginScopeAndReadOnlyBoundary(t *testing.T) {
 		{http.MethodPost, "/api/v1/admin/enrollments", `{}`},
 		{http.MethodGet, "/api/v1/admin/devices", ``},
 		{http.MethodPost, "/api/v1/admin/devices/" + devID + "/revoke", `{}`},
+		{http.MethodPut, "/api/v1/admin/devices/" + devID + "/class", `{"device_class":"android_economical"}`},
 		{http.MethodGet, "/api/v1/admin/settings", ``},
 		{http.MethodPut, "/api/v1/admin/settings", `{"report_interval_seconds":5}`},
 		{http.MethodGet, "/api/v1/admin/report-settings", ``},

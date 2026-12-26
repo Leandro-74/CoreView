@@ -364,3 +364,50 @@ func TestStrictJSONContentTypeTrailingAndIngestOrder(t *testing.T) {
 		t.Fatalf("legitimate ingest after bad-sig flood = %d, want 200", good.StatusCode)
 	}
 }
+
+func TestPutDeviceClass(t *testing.T) {
+	_, ts := setup(t)
+	devID, _, _ := enrollAgent(t, ts, createCode(t, ts), "phone-1")
+
+	resp := adminDo(t, ts, http.MethodPut, "/api/v1/admin/devices/"+devID+"/class",
+		[]byte(`{"device_class":"android_economical"}`))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("set device_class = %d, want 200", resp.StatusCode)
+	}
+	var putBody map[string]string
+	_ = json.NewDecoder(resp.Body).Decode(&putBody)
+	resp.Body.Close()
+	if putBody["id"] != devID || putBody["device_class"] != "android_economical" {
+		t.Fatalf("put response = %+v", putBody)
+	}
+
+	var dev deviceStateView
+	resp = adminDo(t, ts, http.MethodGet, "/api/v1/devices/"+devID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("get device = %d, want 200", resp.StatusCode)
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&dev)
+	resp.Body.Close()
+	if dev.DeviceClass != "android_economical" {
+		t.Fatalf("device_class = %q, want android_economical", dev.DeviceClass)
+	}
+	if dev.Thresholds.LateAfterSeconds != 2700 ||
+		dev.Thresholds.UnresponsiveAfterSeconds != 14400 ||
+		dev.Thresholds.AlertAfterSeconds != 86400 {
+		t.Fatalf("android_economical thresholds = %+v, want 2700/14400/86400", dev.Thresholds)
+	}
+
+	resp = adminDo(t, ts, http.MethodPut, "/api/v1/admin/devices/"+devID+"/class",
+		[]byte(`{"device_class":"toaster"}`))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid device_class = %d, want 400", resp.StatusCode)
+	}
+
+	resp = adminDo(t, ts, http.MethodPut, "/api/v1/admin/devices/missing-id/class",
+		[]byte(`{"device_class":"server"}`))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown device = %d, want 404", resp.StatusCode)
+	}
+}

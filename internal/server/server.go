@@ -105,6 +105,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("POST /api/v1/admin/enrollments", s.adminOnly(http.HandlerFunc(s.handleCreateEnrollment)))
 	s.mux.Handle("GET /api/v1/admin/devices", s.adminOnly(http.HandlerFunc(s.handleListDevices)))
 	s.mux.Handle("POST /api/v1/admin/devices/{id}/revoke", s.adminOnly(http.HandlerFunc(s.handleRevokeDevice)))
+	s.mux.Handle("PUT /api/v1/admin/devices/{id}/class", s.adminOnly(http.HandlerFunc(s.handlePutDeviceClass)))
 	s.mux.Handle("GET /api/v1/admin/settings", s.adminOnly(http.HandlerFunc(s.handleGetSettings)))
 	s.mux.Handle("PUT /api/v1/admin/settings", s.adminOnly(http.HandlerFunc(s.handlePutSettings)))
 	s.mux.Handle("GET /api/v1/devices", s.viewerOrAdmin(http.HandlerFunc(s.handleReadDevices)))
@@ -483,6 +484,34 @@ func (s *Server) handleRevokeDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cfg.Logger.Info("device revoked", "device_id", id)
 	writeJSON(w, http.StatusOK, map[string]bool{"revoked": true})
+}
+
+func (s *Server) handlePutDeviceClass(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		DeviceClass string `json:"device_class"`
+	}
+	if !decodeStrict(w, r, &req, 4*1024) {
+		return
+	}
+	if err := s.cfg.Store.SetDeviceClass(id, req.DeviceClass); err != nil {
+		if errors.Is(err, store.ErrInvalidDeviceClass) {
+			writeError(w, http.StatusBadRequest, "invalid device class")
+			return
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "device not found")
+			return
+		}
+		s.cfg.Logger.Error("set device class failed", "device_id", id, "err", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	s.cfg.Logger.Info("device class updated", "device_id", id, "device_class", req.DeviceClass)
+	writeJSON(w, http.StatusOK, map[string]string{
+		"id":           id,
+		"device_class": req.DeviceClass,
+	})
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
