@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Auto-assign Android `device_class` (`android_economical` or
+  `android_fgs`) on `POST /api/v1/enroll` via an optional validated hint
+  (ADR-0006), display localized `device_class` labels in Android UI
+  screens, attempt `/proc/stat`, `cpufreq`, and `/proc/loadavg`
+  telemetry collection in `AndroidMetricsCollector` where kernel/SELinux
+  policy permits, and show an explicit Android OS CPU restriction note in
+  the WebUI, Desktop UI, and Android UI when blocked (#35).
+
 ## [0.2.1] - 2026-12-26
 
 ### Added

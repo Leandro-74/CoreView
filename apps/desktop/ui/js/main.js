@@ -709,7 +709,7 @@ function renderOverviewView(root) {
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.cpu"))}</span>
             <span class="metric-value tabular">${esc(formatPercent(rep.cpu_percent))}</span>
-            <span class="metric-sub tabular">${rep.load_avg_1 !== undefined ? `${esc(t("overview.load"))}: ${formatNumber(rep.load_avg_1, 2)}` : ""}</span>
+            <span class="metric-sub tabular">${String(dev.device_class || "").startsWith("android_") && rep.cpu_percent === undefined ? esc(t("overview.cpu_android_restricted")) : (rep.load_avg_1 !== undefined ? `${esc(t("overview.load"))}: ${formatNumber(rep.load_avg_1, 2)}` : "")}</span>
           </div>
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.memory"))}</span>

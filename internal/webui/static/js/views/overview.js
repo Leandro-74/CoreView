@@ -241,7 +241,7 @@ function renderDeviceDetail(container, { onNavigate }) {
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.cpu"))}</span>
             <span class="metric-value tabular">${esc(formatPercent(rep.cpu_percent))}</span>
-            <span class="metric-sub tabular">${esc(t("overview.load"))}: ${esc(rep.load_avg_1 !== undefined ? formatNumber(rep.load_avg_1, 2) : t("overview.not_reported"))}</span>
+            <span class="metric-sub tabular">${String(dev.device_class || "").startsWith("android_") && rep.cpu_percent === undefined ? esc(t("overview.cpu_android_restricted")) : `${esc(t("overview.load"))}: ${esc(rep.load_avg_1 !== undefined ? formatNumber(rep.load_avg_1, 2) : t("overview.not_reported"))}`}</span>
           </div>
           <div class="panel metric-cell">
             <span class="metric-label">${esc(t("overview.memory"))}</span>
