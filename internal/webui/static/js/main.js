@@ -1,5 +1,5 @@
 import { api, setUnauthorizedHandler } from "./api.js";
-import { renderSidebarShell, updateSidebarChrome } from "./components/sidebar.js";
+import { closePopover, renderSidebarShell, updateSidebarChrome } from "./components/sidebar.js";
 import { showToast } from "./components/toast.js";
 import { esc } from "./format.js";
 import { getLang, t } from "./i18n.js";
@@ -66,28 +66,33 @@ function applyHashState() {
 
   store.route = VALID_ROUTES.has(seg) ? seg : "overview";
 
+  // Assign every route param (resetting absent/invalid ones to their
+  // defaults) before touching the selected device: setSelectedDevice
+  // rewrites the hash from the store, so running it first would
+  // clobber params that are not parsed yet.
+  if (store.route === "metrics") {
+    const win = params.get("win");
+    store.reportsWindow = win && VALID_METRICS_WIN.has(win) ? win : "15m";
+  } else if (store.route === "timeline") {
+    const win = params.get("win");
+    const cat = params.get("cat");
+    store.timelineWindow = win && VALID_TL_WIN.has(win) ? win : "24h";
+    store.timelineCategory = cat && VALID_TL_CAT.has(cat) ? cat : "all";
+  } else if (store.route === "incidents") {
+    const st = params.get("state");
+    const sc = params.get("scope");
+    store.incidentFilter = st && VALID_INC_STATE.has(st) ? st : "all";
+    store.incidentScope = sc && VALID_INC_SCOPE.has(sc) ? sc : "all";
+  } else if (store.route === "settings") {
+    const tab = params.get("tab");
+    store.settingsTab = tab && VALID_SETTINGS_TAB.has(tab) ? tab : "appearance";
+  }
+
   if (params.has("device")) {
     const dev = params.get("device") || "";
     if (dev !== store.selectedDeviceId) {
       setSelectedDevice(dev);
     }
-  }
-  if (store.route === "metrics") {
-    const win = params.get("win");
-    if (win && VALID_METRICS_WIN.has(win)) store.reportsWindow = win;
-  } else if (store.route === "timeline") {
-    const win = params.get("win");
-    const cat = params.get("cat");
-    if (win && VALID_TL_WIN.has(win)) store.timelineWindow = win;
-    if (cat && VALID_TL_CAT.has(cat)) store.timelineCategory = cat;
-  } else if (store.route === "incidents") {
-    const st = params.get("state");
-    const sc = params.get("scope");
-    if (st && VALID_INC_STATE.has(st)) store.incidentFilter = st;
-    if (sc && VALID_INC_SCOPE.has(sc)) store.incidentScope = sc;
-  } else if (store.route === "settings") {
-    const tab = params.get("tab");
-    if (tab && VALID_SETTINGS_TAB.has(tab)) store.settingsTab = tab;
   }
 }
 
@@ -147,6 +152,25 @@ function renderCurrentView(routeChanged = false) {
   const mod = viewModules[store.route];
   if (!mod) return;
 
+  // Polls re-render the view every report interval; preserve keyboard
+  // focus (and skip the render entirely while the user is typing in a
+  // text field) so focus does not fall back to <body> every second.
+  const active = document.activeElement;
+  const activeInView = Boolean(active && viewHost.contains(active));
+  if (!routeChanged && activeInView &&
+      (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
+    return;
+  }
+  const focusId = activeInView && active.id ? active.id : "";
+  let selStart = null;
+  let selEnd = null;
+  if (activeInView && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
+    try {
+      selStart = active.selectionStart;
+      selEnd = active.selectionEnd;
+    } catch (_) {}
+  }
+
   if (typeof mod.render === "function") {
     mod.render(viewHost, {
       routeChanged,
@@ -158,6 +182,17 @@ function renderCurrentView(routeChanged = false) {
         renderCurrentView(true);
       }
     });
+  }
+  lastRenderedRoute = store.route;
+
+  if (focusId) {
+    const el = document.getElementById(focusId);
+    if (el && viewHost.contains(el)) {
+      el.focus();
+      if (selStart !== null && typeof el.setSelectionRange === "function") {
+        try { el.setSelectionRange(selStart, selEnd); } catch (_) {}
+      }
+    }
   }
 }
 
@@ -175,6 +210,7 @@ async function bootstrap() {
   document.documentElement.lang = getLang() === "pt-BR" ? "pt-BR" : "en";
   syncSkipLinkText();
   stopPolling();
+  closePopover(false);
   shellMounted = false;
 
   try {
@@ -223,9 +259,18 @@ window.addEventListener("hashchange", () => {
 
 subscribe(() => {
   if (!store.user || !shellMounted) return;
-  const routeChanged = lastRenderedRoute !== store.route;
-  lastRenderedRoute = store.route;
-  renderCurrentView(routeChanged);
+  renderCurrentView(lastRenderedRoute !== store.route);
 });
 
-bootstrap();
+// The skip link must move focus into the app without changing the
+// hash: "#view-root" would otherwise be parsed as a route by
+// applyHashState and bounce the user to the overview.
+document.getElementById("skip-link")?.addEventListener("click", (e) => {
+  e.preventDefault();
+  document.getElementById("view-root")?.focus();
+});
+
+bootstrap().catch((err) => {
+  console.error("bootstrap failed", err);
+  appRoot.innerHTML = `<div class="panel panel-pad"><p class="section-subtitle">${esc(t("common.unknown_error"))}</p></div>`;
+});
