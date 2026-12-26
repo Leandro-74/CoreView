@@ -49,11 +49,26 @@ Still planned:
 
 ## Installation
 
-### From a release archive (recommended on Linux)
+### From a release archive or VPS installer (recommended on Linux)
 
-Download the archive for your OS/architecture plus `SHA256SUMS` from
-the [latest release](https://github.com/Leandro-74/CoreView/releases),
-verify, and unpack:
+On a Linux VPS, run the automated systemd installer from the
+[latest release](https://github.com/Leandro-74/CoreView/releases) after
+verifying its checksum in `SHA256SUMS` (it downloads the matching
+`amd64`/`arm64` archive, verifies SHA-256, generates
+`COREVIEW_ADMIN_TOKEN` into `/etc/coreview/server.env`, installs
+`coreview` + `coreview-agent`, and enables `coreview.service`; re-running
+it backs up SQLite and upgrades safely):
+
+```bash
+curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/install-vps.sh
+curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/SHA256SUMS
+grep 'install-vps.sh' SHA256SUMS | sha256sum -c -
+chmod +x install-vps.sh
+sudo ./install-vps.sh --behind-tls-proxy   # or --tailscale-serve
+```
+
+Or download the archive for your OS/architecture plus `SHA256SUMS`,
+verify, unpack, and run `./install-vps.sh` (or install manually):
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -62,8 +77,8 @@ cd coreview-vX.Y.Z-linux-amd64
 ./coreview version        # sanity check: prints the release version
 ```
 
-Install the server as a systemd service (the archive bundles the
-unit and an env example):
+Manual systemd installation (the archive bundles `install-vps.sh`, the
+unit file, and an env example):
 
 ```bash
 id coreview >/dev/null 2>&1 || sudo useradd --system --home /var/lib/coreview coreview

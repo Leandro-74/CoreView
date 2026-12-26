@@ -49,11 +49,26 @@ Ainda planejados:
 
 ## Instalação
 
-### A partir de um arquivo de release (recomendado no Linux)
+### A partir de um arquivo de release ou instalador VPS (recomendado no Linux)
 
-Baixe o arquivo para o seu sistema/arquitetura mais o `SHA256SUMS` do
-[release mais recente](https://github.com/Leandro-74/CoreView/releases),
-verifique e descompacte:
+Em uma VPS Linux, execute o instalador systemd automatizado do
+[release mais recente](https://github.com/Leandro-74/CoreView/releases)
+após verificar o checksum no `SHA256SUMS` (ele baixa o arquivo
+`amd64`/`arm64` compatível, valida o SHA-256, gera `COREVIEW_ADMIN_TOKEN`
+em `/etc/coreview/server.env`, instala `coreview` + `coreview-agent` e
+ativa `coreview.service`; executá-lo novamente faz backup do SQLite e
+atualiza com segurança):
+
+```bash
+curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/install-vps.sh
+curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/SHA256SUMS
+grep 'install-vps.sh' SHA256SUMS | sha256sum -c -
+chmod +x install-vps.sh
+sudo ./install-vps.sh --behind-tls-proxy   # ou --tailscale-serve
+```
+
+Ou baixe o arquivo para o seu sistema/arquitetura mais o `SHA256SUMS`,
+verifique, descompacte e rode `./install-vps.sh` (ou instale manualmente):
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -62,7 +77,8 @@ cd coreview-vX.Y.Z-linux-amd64
 ./coreview version        # conferência rápida: imprime a versão do release
 ```
 
-Instale o servidor como serviço systemd (o arquivo traz a unidade e um exemplo de env):
+Instalação manual do serviço systemd (o arquivo traz `install-vps.sh`, a
+unidade e um exemplo de env):
 
 ```bash
 id coreview >/dev/null 2>&1 || sudo useradd --system --home /var/lib/coreview coreview

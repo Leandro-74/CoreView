@@ -7,9 +7,10 @@ itself — never in a container.
 
 ## Verify downloads
 
-Every release ships `SHA256SUMS` next to the server/agent archives,
-plus `desktop-linux.sha256`, `desktop-windows.sha256`, and
-`android.sha256` alongside the desktop installers and Android APK:
+Every release ships `SHA256SUMS` next to the server/agent archives
+and `install-vps.sh`, plus `desktop-linux.sha256`,
+`desktop-windows.sha256`, and `android.sha256` alongside the desktop
+installers and Android APK:
 
 ```bash
 sha256sum -c SHA256SUMS          # Linux/macOS
@@ -40,6 +41,36 @@ The server listens on loopback by default. Put a TLS reverse proxy
 (Caddy, nginx, …) in front for LAN/WAN access, or bind explicitly
 with `-listen` (plaintext off-loopback requires TLS certificates or
 `COREVIEW_ALLOW_PLAINTEXT_HTTP=1`).
+
+**Automated installer (`install-vps.sh`, recommended):**
+
+Run `install-vps.sh` directly from an extracted Linux release archive,
+or download and verify the standalone release asset on your VPS. The
+script creates the `coreview` system user, installs `coreview` and
+`coreview-agent` under `/usr/local/bin`, generates a random
+`COREVIEW_ADMIN_TOKEN` into `/etc/coreview/server.env` (`0600`) on first
+install (never printed), enables `coreview.service`, and handles upgrades
+safely by taking a SQLite backup first while preserving your existing
+`server.env`:
+
+```bash
+# Option A: standalone installer (downloads and SHA-256 verifies latest Linux release)
+curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/install-vps.sh
+curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/SHA256SUMS
+grep 'install-vps.sh' SHA256SUMS | sha256sum -c -
+chmod +x install-vps.sh
+sudo ./install-vps.sh --behind-tls-proxy    # or --tailscale-serve
+
+# Option B: from an already extracted Linux archive
+sudo ./install-vps.sh --behind-tls-proxy
+```
+
+Re-running `sudo ./install-vps.sh` upgrades binaries and service unit
+idempotently while keeping `/etc/coreview/server.env` intact. Run
+`./install-vps.sh --help` for custom `--version`, `--listen`,
+`--data-dir`, `--allow-plaintext-http`, or `--dry-run` options.
+
+**Manual systemd setup (reference):**
 
 ```bash
 tar xzf coreview-vX.Y.Z-linux-amd64.tar.gz
