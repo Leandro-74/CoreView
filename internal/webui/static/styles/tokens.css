@@ -3,6 +3,7 @@
  */
 
 :root {
+  color-scheme: light;
   --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Cantarell", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", monospace;
 
@@ -21,31 +22,31 @@
 
   /* Default accent fallback (slate-blue light) */
   --accent: #4b6fa5;
-  --accent-fg: #f5f7fa;
+  --accent-fg: #f5f5f5;
   --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
   --accent-soft-hover: color-mix(in srgb, var(--accent) 20%, transparent);
   --accent-border: color-mix(in srgb, var(--accent) 36%, transparent);
 
-  /* Light palette (default) */
-  --bg-canvas: #f2f4f7;
-  --bg-sidebar: #e9ecf1;
-  --bg-surface: #fafbfd;
-  --bg-surface-hover: #f0f2f6;
-  --bg-inset: #eceff4;
-  --bg-tooltip: #242933;
+  /* Light palette (pure achromatic neutrals, zero saturation) */
+  --bg-canvas: #f3f3f3;
+  --bg-sidebar: #eaeaea;
+  --bg-surface: #fafafa;
+  --bg-surface-hover: #efefef;
+  --bg-inset: #e7e7e7;
+  --bg-tooltip: #262626;
 
-  --text-primary: #1d222b;
-  --text-secondary: #525a6a;
-  --text-muted: #687182;
-  --text-tooltip: #eef1f6;
+  --text-primary: #1c1c1c;
+  --text-secondary: #575757;
+  --text-muted: #6b6b6b;
+  --text-tooltip: #f0f0f0;
 
-  --border-subtle: rgba(29, 34, 43, 0.09);
-  --border-strong: rgba(29, 34, 43, 0.16);
-  --divider: rgba(29, 34, 43, 0.07);
+  --border-subtle: rgba(28, 28, 28, 0.09);
+  --border-strong: rgba(28, 28, 28, 0.16);
+  --divider: rgba(28, 28, 28, 0.07);
 
-  --shadow-sm: 0 1px 2px rgba(20, 26, 36, 0.05);
-  --shadow-md: 0 6px 20px rgba(20, 26, 36, 0.08);
-  --shadow-popover: 0 12px 32px rgba(20, 26, 36, 0.13);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.045);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.075);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.12);
 
   /* Semantic status tones (calm, non-neon) */
   --status-online: #3f7d58;
@@ -56,36 +57,44 @@
   --status-unresponsive-bg: rgba(168, 75, 75, 0.12);
   --status-paused: #547091;
   --status-paused-bg: rgba(84, 112, 145, 0.12);
-  --status-muted: #6e7687;
-  --status-muted-bg: rgba(110, 118, 135, 0.12);
+  --status-muted: #6e6e6e;
+  --status-muted-bg: rgba(110, 110, 110, 0.12);
+
+  --danger-fg: #f5f5f5;
+  --swatch-fg: #f5f5f5;
+  --qr-bg: #f4f4f4;
+  --qr-fg: #1c1c1c;
+  --scrim: rgba(18, 18, 18, 0.42);
+  --scrim-light: rgba(18, 18, 18, 0.36);
 
   /* Secondary chart line (for dual Rx/Tx series) */
   --chart-secondary: #5e8475;
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --accent: #6b90c7;
-  --accent-fg: #14171d;
+  --accent-fg: #1a1a1a;
 
-  --bg-canvas: #191c22;
-  --bg-sidebar: #14171c;
-  --bg-surface: #21252d;
-  --bg-surface-hover: #292e38;
-  --bg-inset: #181b21;
-  --bg-tooltip: #2c323d;
+  --bg-canvas: #1c1c1c;
+  --bg-sidebar: #161616;
+  --bg-surface: #242424;
+  --bg-surface-hover: #2d2d2d;
+  --bg-inset: #191919;
+  --bg-tooltip: #303030;
 
-  --text-primary: #e4e8f0;
-  --text-secondary: #a2aab9;
-  --text-muted: #848d9e;
-  --text-tooltip: #eef1f6;
+  --text-primary: #e8e8e8;
+  --text-secondary: #a6a6a6;
+  --text-muted: #8a8a8a;
+  --text-tooltip: #f0f0f0;
 
-  --border-subtle: rgba(228, 232, 240, 0.09);
-  --border-strong: rgba(228, 232, 240, 0.17);
-  --divider: rgba(228, 232, 240, 0.07);
+  --border-subtle: rgba(232, 232, 232, 0.09);
+  --border-strong: rgba(232, 232, 232, 0.17);
+  --divider: rgba(232, 232, 232, 0.07);
 
-  --shadow-sm: 0 1px 2px rgba(6, 8, 12, 0.25);
-  --shadow-md: 0 8px 24px rgba(6, 8, 12, 0.34);
-  --shadow-popover: 0 14px 36px rgba(6, 8, 12, 0.48);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.38);
+  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.5);
 
   --status-online: #64ab7f;
   --status-online-bg: rgba(100, 171, 127, 0.15);
@@ -95,8 +104,8 @@
   --status-unresponsive-bg: rgba(207, 107, 107, 0.15);
   --status-paused: #7c9bc2;
   --status-paused-bg: rgba(124, 155, 194, 0.15);
-  --status-muted: #8992a3;
-  --status-muted-bg: rgba(137, 146, 163, 0.14);
+  --status-muted: #8c8c8c;
+  --status-muted-bg: rgba(140, 140, 140, 0.14);
 
   --chart-secondary: #7ba695;
 }

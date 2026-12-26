@@ -6,7 +6,7 @@
     "indigo":     { label: "Indigo",     light: "#5a629d", dark: "#8088c4" },
     "amber":      { label: "Amber",      light: "#9a6c34", dark: "#c29152" },
     "rose":       { label: "Rose",       light: "#985467", dark: "#bf7689" },
-    "graphite":   { label: "Graphite",   light: "#535d6e", dark: "#8a95a8" }
+    "graphite":   { label: "Graphite",   light: "#5c5c5c", dark: "#969696" }
   };
 
   function hexToRgb(hex) {
@@ -103,7 +103,9 @@
 
     root.style.setProperty("--accent", accentHex);
     var lum = relativeLuminance(accentHex);
-    root.style.setProperty("--accent-fg", lum > 0.22 ? "#181c23" : "#f5f7fa");
+    root.style.setProperty("--accent-fg", lum > 0.22 ? "#1a1a1a" : "#f5f5f5");
+    var metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", isDark ? "#161616" : "#eaeaea");
     return { theme: current.theme, resolvedTheme: resolved, accent: current.accent, accentHex: accentHex };
   }
 

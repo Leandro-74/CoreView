@@ -604,7 +604,7 @@
   cursor: pointer;
   display: grid;
   place-items: center;
-  color: #f6f8fa;
+  color: var(--swatch-fg);
   transition: transform var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out);
 }
 
@@ -632,7 +632,7 @@
 .qr-plate {
   padding: 10px;
   border-radius: var(--radius-sm);
-  background: #f5f6f8;
+  background: var(--qr-bg);
   display: inline-flex;
 }
 
@@ -718,7 +718,7 @@
     position: fixed;
     inset: 0;
     z-index: 28;
-    background: rgba(15, 18, 24, 0.36);
+    background: var(--scrim-light);
   }
 
   .main-content {

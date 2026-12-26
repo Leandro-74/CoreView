@@ -303,5 +303,5 @@ export function renderQrSvg(text, px = 176) {
       }
     }
   }
-  return `<svg width="${px}" height="${px}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges" role="img" aria-label="Enrollment QR code"><rect width="${total}" height="${total}" fill="#f5f6f8"/><path d="${paths.join("")}" fill="#1b1f26"/></svg>`;
+  return `<svg width="${px}" height="${px}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges" role="img" aria-label="Enrollment QR code"><rect width="${total}" height="${total}" fill="#f4f4f4"/><path d="${paths.join("")}" fill="#1c1c1c"/></svg>`;
 }
