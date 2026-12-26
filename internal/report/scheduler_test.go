@@ -116,6 +116,33 @@ func TestLoadDeadmanConfig(t *testing.T) {
 	})); err == nil {
 		t.Fatal("zero interval accepted")
 	}
+	if _, _, err := LoadDeadmanConfig(envMap(map[string]string{
+		"COREVIEW_DEADMAN_URL": "ftp://invalid.example/secret-token",
+	})); err == nil {
+		t.Fatal("non-http deadman URL accepted")
+	}
+	if err := (Schedule{Enabled: true, Timezone: "", DailyHour: 8, WeeklyWeekday: 1, WeeklyHour: 9}).Validate(); err == nil {
+		t.Fatal("empty timezone accepted")
+	}
+	if err := (Schedule{Enabled: true, Timezone: "Local", DailyHour: 8, WeeklyWeekday: 1, WeeklyHour: 9}).Validate(); err == nil {
+		t.Fatal("Local timezone accepted")
+	}
+	// Backwards clock date must not re-trigger when lastDate is in the future.
+	sch := Schedule{Enabled: true, Timezone: "UTC", DailyHour: 8, WeeklyWeekday: 1, WeeklyHour: 9}
+	mon9 := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+	if DailyDue(mon9, sch, "2026-12-22") {
+		t.Fatal("DailyDue triggered for earlier date than lastDate")
+	}
+	if WeeklyDue(mon9, sch, "2026-W53") {
+		t.Fatal("WeeklyDue triggered for earlier week than lastKey")
+	}
+	// Closed store in deadmanDue must return error and NOT attempt ping.
+	s := openStore(t)
+	s.Close()
+	rs := &Scheduler{Store: s, DeadmanURL: "https://hc.example/ping"}
+	if due, err := rs.deadmanDue(mon9); err == nil || due {
+		t.Fatalf("deadmanDue on closed store = (%v, %v), want (false, err)", due, err)
+	}
 }
 
 func envMap(m map[string]string) func(string) string {

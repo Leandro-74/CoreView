@@ -66,23 +66,26 @@ func (s *Scheduler) Ping(ctx context.Context, url string) error {
 	return nil
 }
 
-func (s *Scheduler) deadmanDue(now time.Time) bool {
+func (s *Scheduler) deadmanDue(now time.Time) (bool, error) {
 	if s.DeadmanURL == "" {
-		return false
+		return false, nil
 	}
 	interval := s.DeadmanInterval
 	if interval <= 0 {
 		interval = time.Hour
 	}
 	raw, ok, err := s.Store.GetSetting(keyDeadmanLast)
-	if err != nil || !ok {
-		return true
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return true, nil
 	}
 	last, err := time.Parse(time.RFC3339Nano, raw)
 	if err != nil {
-		return true
+		return true, nil
 	}
-	return !now.Before(last.Add(interval))
+	return !now.Before(last.Add(interval)), nil
 }
 
 // RunOnce processes dead-man ping (when due) and any due reports
@@ -92,7 +95,10 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (reportsSent int
 	now = now.UTC()
 	var firstErr error
 
-	if s.deadmanDue(now) {
+	due, derr := s.deadmanDue(now)
+	if derr != nil {
+		firstErr = derr
+	} else if due {
 		if perr := s.Ping(ctx, s.DeadmanURL); perr != nil {
 			s.logger().Error("dead-man ping failed", "error", perr)
 			firstErr = perr
@@ -118,7 +124,10 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (reportsSent int
 	builder := &Builder{Store: s.Store, BootTime: s.BootTime}
 	local := now.In(loc)
 
-	dailyLast, _, _ := s.Store.GetSetting(keyDailyLastDate)
+	dailyLast, _, gerr := s.Store.GetSetting(keyDailyLastDate)
+	if gerr != nil {
+		return reportsSent, pinged, firstErrOr(firstErr, gerr)
+	}
 	if DailyDue(now, sch, dailyLast) {
 		rep, berr := builder.BuildDaily(now, loc)
 		if berr != nil {
@@ -133,7 +142,10 @@ func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (reportsSent int
 		reportsSent++
 	}
 
-	weeklyLast, _, _ := s.Store.GetSetting(keyWeeklyLastKey)
+	weeklyLast, _, gerr := s.Store.GetSetting(keyWeeklyLastKey)
+	if gerr != nil {
+		return reportsSent, pinged, firstErrOr(firstErr, gerr)
+	}
 	if WeeklyDue(now, sch, weeklyLast) {
 		rep, berr := builder.BuildWeekly(now, loc)
 		if berr != nil {
@@ -159,7 +171,7 @@ func firstErrOr(a, b error) error {
 
 func (s *Scheduler) enqueue(rep Report, fingerprint string, now time.Time) error {
 	_, err := s.Store.EnqueueNotification(store.Notification{
-		Kind: store.NotifyReport, Fingerprint: fingerprint,
+		ID: fingerprint, Kind: store.NotifyReport, Fingerprint: fingerprint,
 		Severity: store.SeverityInfo, Title: rep.Title,
 		Body: RenderText(rep), HTML: RenderHTML(rep), CreatedAt: now,
 	})

@@ -100,6 +100,9 @@ func incidentLine(inc store.Incident, names map[string]string) string {
 
 // BuildDaily builds the morning digest for the 24 h ending at now.
 func (b *Builder) BuildDaily(now time.Time, loc *time.Location) (Report, error) {
+	if loc == nil {
+		loc = time.UTC
+	}
 	now = now.UTC()
 	start := now.Add(-24 * time.Hour)
 	rep := Report{
@@ -154,6 +157,9 @@ func (b *Builder) BuildDaily(now time.Time, loc *time.Location) (Report, error) 
 	// forecast) and very long uptimes (reboot candidates).
 	var pendencies []string
 	for _, st := range states {
+		if st.ContactState == store.ContactRetired {
+			continue
+		}
 		latest, err := b.Store.LatestReport(st.Device.ID)
 		if err != nil {
 			continue
@@ -177,13 +183,17 @@ func (b *Builder) BuildDaily(now time.Time, loc *time.Location) (Report, error) 
 	rep.Sections = append(rep.Sections, Section{Heading: "Pendencies", Lines: pendencies})
 
 	// Changes in the last 24 h.
-	recent, err := b.Store.IncidentsBetween(start, now)
+	recent, err := b.Store.IncidentsOverlappingWindow(start, now)
 	if err != nil {
 		return rep, err
 	}
+	opened := 0
 	resolved := 0
 	for _, inc := range recent {
-		if inc.ResolvedAt != nil && !inc.ResolvedAt.Before(start) {
+		if !inc.FirstSeenAt.Before(start) && inc.FirstSeenAt.Before(now) {
+			opened++
+		}
+		if inc.ResolvedAt != nil && !inc.ResolvedAt.Before(start) && inc.ResolvedAt.Before(now) {
 			resolved++
 		}
 	}
@@ -191,7 +201,7 @@ func (b *Builder) BuildDaily(now time.Time, loc *time.Location) (Report, error) 
 	rep.Sections = append(rep.Sections, Section{
 		Heading: "Last 24 hours",
 		Lines: []string{
-			fmt.Sprintf("- Incidents opened: %d", len(recent)),
+			fmt.Sprintf("- Incidents opened: %d", opened),
 			fmt.Sprintf("- Incidents resolved: %d", resolved),
 		},
 	})
@@ -246,12 +256,55 @@ type segment struct {
 // approximation documented in the weekly heading at render time
 // callers keep the raw durations).
 func (b *Builder) availabilityBuckets(deviceID string, from, to time.Time, expected int) (map[string]time.Duration, error) {
+	dev, err := b.Store.GetDevice(deviceID)
+	if err != nil {
+		return nil, err
+	}
 	events, err := b.Store.Timeline(deviceID, from, to, b.BootTime, expected, true, 5000, 0)
 	if err != nil {
 		return nil, err
 	}
 	var segs []segment
 	cur := "unknown"
+	prior, err := b.Store.ReportHistory(deviceID, time.Time{}, from, false, 2, 0)
+	if err != nil {
+		return nil, err
+	}
+	windows, err := b.Store.ListMaintenanceWindows(deviceID)
+	if err != nil {
+		return nil, err
+	}
+	inMaintAtFrom := false
+	for _, w := range windows {
+		if !from.Before(w.StartsAt) && from.Before(w.EndsAt) {
+			inMaintAtFrom = true
+			break
+		}
+	}
+	if inMaintAtFrom {
+		cur = "maintenance"
+	} else if len(prior) > 0 {
+		th := store.ThresholdsFor(dev.DeviceClass, expected)
+		effLast := prior[0].IngestedAt
+		bootGrace := false
+		if !b.BootTime.IsZero() && b.BootTime.After(effLast) && !b.BootTime.After(from) {
+			effLast = b.BootTime.Add(th.LateAfter)
+			bootGrace = true
+		}
+		age := from.Sub(effLast)
+		switch {
+		case age <= th.LateAfter:
+			if !bootGrace && len(prior) >= 2 && prior[0].IngestedAt.Sub(prior[1].IngestedAt) > th.LateAfter {
+				cur = "unknown"
+			} else {
+				cur = "online"
+			}
+		case age <= th.UnresponsiveAfter:
+			cur = "unknown"
+		default:
+			cur = "down"
+		}
+	}
 	curStart := from
 	flush := func(at time.Time) {
 		if at.After(curStart) {
@@ -295,6 +348,9 @@ func (b *Builder) availabilityBuckets(deviceID string, from, to time.Time, expec
 
 // BuildWeekly builds the 7-day summary ending at now.
 func (b *Builder) BuildWeekly(now time.Time, loc *time.Location) (Report, error) {
+	if loc == nil {
+		loc = time.UTC
+	}
 	now = now.UTC()
 	start := now.Add(-7 * 24 * time.Hour)
 	rep := Report{
@@ -332,7 +388,7 @@ func (b *Builder) BuildWeekly(now time.Time, loc *time.Location) (Report, error)
 	}
 	rep.Sections = append(rep.Sections, Section{Heading: "Availability (last 7 days)", Lines: avail})
 
-	period, err := b.Store.IncidentsBetween(start, now)
+	period, err := b.Store.IncidentsOverlappingWindow(start, now)
 	if err != nil {
 		return rep, err
 	}
@@ -342,7 +398,7 @@ func (b *Builder) BuildWeekly(now time.Time, loc *time.Location) (Report, error)
 	}
 	var resolved []doneInc
 	for _, inc := range period {
-		if inc.ResolvedAt != nil && !inc.ResolvedAt.Before(start) &&
+		if inc.ResolvedAt != nil && !inc.ResolvedAt.Before(start) && inc.ResolvedAt.Before(now) &&
 			!b.maintenanceExcluded(inc, now) {
 			resolved = append(resolved, doneInc{inc, inc.ResolvedAt.Sub(inc.FirstSeenAt)})
 		}

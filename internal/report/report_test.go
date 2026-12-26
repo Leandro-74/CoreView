@@ -136,3 +136,54 @@ func TestBuildWeeklySuspendAvailability(t *testing.T) {
 		t.Fatalf("weekly suspend segment counted as down:\n%s", text)
 	}
 }
+
+func TestWeeklyContinuousHealthyDeviceIsOnlineAndPreWindowResolved(t *testing.T) {
+	s := openStore(t)
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	dev := makeDevice(t, s, "code-wk-online", "healthy", store.DeviceClassServer)
+	// ExpectedSeconds=43200 -> LateAfter=24h; insert beats every 12h from before weekStart through now.
+	weekStart := now.Add(-7 * 24 * time.Hour)
+	seq := uint64(1)
+	for at := weekStart.Add(-12 * time.Hour); at.Before(now); at = at.Add(12 * time.Hour) {
+		insertRich(t, s, dev, seq, at, at, seq*43200, fptr(10), fptr(10))
+		seq++
+	}
+	insertRich(t, s, dev, seq, now.Add(-time.Minute), now.Add(-time.Minute), seq*43200, fptr(10), fptr(10))
+
+	// Pre-window incident resolved inside the report window must appear in both BuildDaily and BuildWeekly.
+	preOpen := now.Add(-48 * time.Hour)
+	resAt := now.Add(-2 * time.Hour)
+	inc, err := s.CreateIncident(store.Incident{
+		Fingerprint: "r-pre|" + dev, RuleName: "pre-window-rule", DeviceID: dev,
+		Dimension: "cpu_percent", Metric: "cpu_percent", Severity: store.SeverityWarning,
+		State: store.IncidentFiring, FirstSeenAt: preOpen,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResolveIncident(inc.ID, resAt); err != nil {
+		t.Fatal(err)
+	}
+
+	b := &Builder{Store: s, ExpectedSeconds: 43200}
+	weekly, err := b.BuildWeekly(now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wtext := RenderText(weekly)
+	if !strings.Contains(wtext, "healthy: down 0s, unknown 0s, suspended 0s, maintenance 0s, online 168h0m0s") {
+		t.Fatalf("healthy device did not get 100%% online:\n%s", wtext)
+	}
+	if !strings.Contains(wtext, "pre-window-rule on healthy") {
+		t.Fatalf("weekly missed pre-window incident resolved in window:\n%s", wtext)
+	}
+
+	daily, err := b.BuildDaily(now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dtext := RenderText(daily)
+	if !strings.Contains(dtext, "Incidents opened: 0") || !strings.Contains(dtext, "Incidents resolved: 1") {
+		t.Fatalf("daily pre-window resolved counts wrong:\n%s", dtext)
+	}
+}

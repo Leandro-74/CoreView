@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -36,7 +37,11 @@ func DefaultSchedule() Schedule {
 }
 
 func (sch Schedule) Validate() error {
-	if _, err := time.LoadLocation(sch.Timezone); err != nil {
+	tz := strings.TrimSpace(sch.Timezone)
+	if tz == "" || tz == "Local" {
+		return fmt.Errorf("invalid report timezone %q", sch.Timezone)
+	}
+	if _, err := time.LoadLocation(tz); err != nil {
 		return fmt.Errorf("invalid report timezone %q", sch.Timezone)
 	}
 	if sch.DailyHour < 0 || sch.DailyHour > 23 {
@@ -129,7 +134,7 @@ func DailyDue(now time.Time, sch Schedule, lastDate string) bool {
 		return false
 	}
 	local := now.In(loc)
-	return local.Hour() >= sch.DailyHour && lastDate != local.Format("2006-01-02")
+	return local.Hour() >= sch.DailyHour && lastDate < local.Format("2006-01-02")
 }
 
 // WeeklyDue reports whether this ISO week's summary is due,
@@ -152,14 +157,20 @@ func WeeklyDue(now time.Time, sch Schedule, lastKey string) bool {
 	if sinceMonday == target && local.Hour() < sch.WeeklyHour {
 		return false
 	}
-	return lastKey != WeekKey(local)
+	return lastKey < WeekKey(local)
 }
 
 // LoadDeadmanConfig reads the external watchdog env config. The
 // URL contains a secret path token and must only live in the
 // operator environment (never the database or logs).
-func LoadDeadmanConfig(getenv func(string) string) (url string, intervalMinutes int, err error) {
-	url = strings.TrimSpace(getenv("COREVIEW_DEADMAN_URL"))
+func LoadDeadmanConfig(getenv func(string) string) (rawURL string, intervalMinutes int, err error) {
+	rawURL = strings.TrimSpace(getenv("COREVIEW_DEADMAN_URL"))
+	if rawURL != "" {
+		u, perr := url.Parse(rawURL)
+		if perr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return "", 0, fmt.Errorf("COREVIEW_DEADMAN_URL must be a valid http/https URL")
+		}
+	}
 	intervalMinutes = 60
 	if raw := strings.TrimSpace(getenv("COREVIEW_DEADMAN_INTERVAL_MINUTES")); raw != "" {
 		n, perr := strconv.Atoi(raw)
@@ -171,5 +182,5 @@ func LoadDeadmanConfig(getenv func(string) string) (url string, intervalMinutes 
 		}
 		intervalMinutes = n
 	}
-	return url, intervalMinutes, nil
+	return rawURL, intervalMinutes, nil
 }
