@@ -25,7 +25,8 @@ dashboard GUI covering G1–G4 (#4, refined #16–#19), and server-enforced
 read-only `viewer` sessions (`scope: "viewer"`, `GET /api/v1/viewer/config`)
 for client apps (#28).
 
-In addition, Phase 1 (#27–#29) and Phase 2 (#30) are complete on `main`:
+Phases 1 (#27–#29), 2 (#30), and 3 (`android/`, #15 implementation)
+have landed on `main`:
 - `#20`–`#24`: Password policy (8–256 chars with upper/lower/digit/special),
   security hardening, store timestamp ordering, alert evaluation,
   collector/agent spool hardening, and WebUI lifecycle fixes.
@@ -46,6 +47,12 @@ In addition, Phase 1 (#27–#29) and Phase 2 (#30) are complete on `main`:
   Windows with system tray, OS keyring + fallback token storage,
   secret-safe `coreview-agent` enrollment (`-code-file`) and boot-time
   service control, and a read-only fleet/device monitoring dashboard.
+- `#15` (code landed, issue open pending field testing): Native Kotlin +
+  Jetpack Compose Android app (`android/`) with `WorkManager` periodic
+  background collection (`BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`),
+  opt-in `CoreViewForegroundService` (`dataSync`), `AndroidKeyStore`
+  AES-256-GCM encryption, bounded offline spool, CameraX/ZXing QR
+  enrollment, and a read-only `viewer` monitoring dashboard.
 
 The project is licensed under Apache-2.0. macOS and iOS are out of scope
 (maintainer decision). The project is published at
@@ -56,8 +63,9 @@ current system for this session is Arch Linux.
 
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
-| Arch Linux + GitHub Actions (Linux & Windows) | Phase 2 (#30) (`0943a46`, 2026-12-26) | `go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `go test -race -count=1 ./...`, `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (5/5), `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml`, `node --check` on WebUI + Desktop JS; GitHub Actions run `51991426676` (`check` 1m12s, `desktop (ubuntu-latest)` 3m32s, `desktop (windows-latest)` 5m42s) | Pass on Arch Linux and Linux/Windows CI. Live desktop runtime/UAC verification on the Windows notebook and post-#27 Windows SCM/ACL runtime verification remain pending |
-| Arch Linux | Phase 1 (#27, #28, #29) (`d98a6fe`, 2026-12-26) | `go vet`, Windows cross-vet/build, `go test -race -count=1 ./...`, `bash -n scripts/release.sh`; CI green | Pass on Arch Linux |
+| Arch Linux + GitHub Actions (Linux, Windows, Android) | Phase 3 (#15 implementation) (`5c9dbc0`, 2026-12-26) | Local Arch Linux: `go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `go test -race -count=1 ./...`, `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (5/5), `node --check` on WebUI + Desktop JS; GitHub Actions run `51994191408`: `check` (1m17s), `desktop (ubuntu-latest)` (1m11s), `desktop (windows-latest)` (1m36s), `android` (`gradle -p android --max-workers=4 testDebugUnitTest assembleDebug`, 1m40s) | Pass on Arch Linux and all 4 GitHub Actions CI jobs. Remaining unverified on physical target hardware: live Windows desktop/UAC & post-#27 SCM/ACL runtime checks on the Windows notebook, and physical Android device boot/QR tests plus multi-day OEM gap measurements (#15) |
+| Arch Linux + GitHub Actions (Linux & Windows) | Phase 2 (#30) (`0943a46`, 2026-12-26) | `go vet`, Windows cross-vet/build, `go test -race`, `cargo test` (5/5), `cargo build`, `node --check`, GitHub Actions run `51991426676` | Pass |
+| Arch Linux | Phase 1 (#27, #28, #29) (`d98a6fe`, 2026-12-26) | `go vet`, Windows cross-vet/build, `go test -race -count=1 ./...`, `bash -n scripts/release.sh`; CI green | Pass |
 | Arch Linux | official logo (#26) (2026-12-26) | `go test -count=1 ./internal/webui/` | Pass |
 | Arch Linux + Windows notebook + Linux ARM64 VPS + GitHub Actions | release packaging (#14) (2026-12-26) | `scripts/release.sh v0.1.0` matrix, `sha256sum -c`, linux/amd64 + linux/arm64 smoke, tag `v0.1.0` assets + GHCR | Pass (unsigned: no GPG key configured yet) |
 | Arch Linux + Windows notebook | agent service install (#9) (2026-12-26) | Linux per-user systemd end-to-end; Windows SCM end-to-end over SSH | Pass for initial #9; post-#27 re-verification pending |
@@ -75,14 +83,18 @@ stay in local configuration only (see `AGENTS.md`).
 - P0 (#1, #5), P1 (#6), P2 (#7), P3 (#8), P4 (#9), P5 (#2), P6 (#10),
   P7 (#11), P8 (#12), P9 (#13), P10 (#4, #16–#19), P11 (#14),
   P12 (#30), #20–#30, and ADR-0005 are complete on `main`.
-- P13 (#15): Android agent and read-only viewer dashboard app
-  (`android/`, Kotlin + Jetpack Compose + WorkManager) — in progress.
+- P13 (#15): Android app (`android/`) implemented, unit-tested, and
+  APK-built in CI; remains open pending physical multi-day OEM gap
+  measurements and device smoke tests.
 
 ## Next steps
 
-- Complete P13 (#15) Android app implementation, unit tests, and CI build.
-- Live-verify #27 Windows SCM/ACL fixes and #30 desktop app on the
-  Windows notebook; run multi-day Android OEM gap measurements for #15.
+- Physical-device verification:
+  - Test #27 (Windows SCM/ACL fixes) and #30 (Tauri v2 desktop app)
+    live on the maintainer's Windows notebook (and Linux desktop).
+  - Sideload/test `android/` debug APK on ≥2 physical Android OEM
+    devices, verify QR enrollment and boot persistence, and record
+    multi-day gap measurements to close #15.
 - Remaining polish: publish the maintainer GPG signing key
   (fingerprint + CI secrets) so future releases are signed, and extend
   the dashboard beyond current list caps (pagination).
