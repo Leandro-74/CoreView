@@ -127,6 +127,16 @@ func runAgent(args []string) error {
 	return agent.Run(ctx, client, *dataDir, collector.New(), *interval, logger)
 }
 
+func resolveServiceInstallDataDir(flagValue string, userMode bool) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	if userMode {
+		return defaultDataDir()
+	}
+	return agent.DefaultServiceDataDir()
+}
+
 func serviceCmd(args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: coreview-agent service <install|uninstall|status>")
@@ -139,7 +149,7 @@ func serviceCmd(args []string) error {
 	switch args[0] {
 	case "install":
 		fs := flag.NewFlagSet("service install", flag.ExitOnError)
-		dataDir := fs.String("data-dir", agent.DefaultServiceDataDir(), "agent state directory the service will use (must already be enrolled)")
+		dataDir := fs.String("data-dir", "", "agent state directory the service will use (default: user config dir with -user, otherwise platform service dir)")
 		userMode := fs.Bool("user", false, "install a per-user systemd service (Linux only; ignored on Windows)")
 		interval := fs.Int("interval-seconds", 0, "pin local interval in the service definition; 0 = follow server setting")
 		if err := fs.Parse(args[1:]); err != nil {
@@ -151,7 +161,7 @@ func serviceCmd(args []string) error {
 			}
 		}
 		opts := agent.ServiceInstallOptions{
-			DataDir:         *dataDir,
+			DataDir:         resolveServiceInstallDataDir(*dataDir, *userMode),
 			IntervalSeconds: *interval,
 			UserMode:        *userMode,
 		}

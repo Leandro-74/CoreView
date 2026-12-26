@@ -55,9 +55,28 @@ func windowsServiceConfig(exePath, dataDir string, intervalSeconds int) mgr.Conf
 	}
 }
 
+func stopServiceAndWait(s *mgr.Service, timeout time.Duration) error {
+	st, qerr := s.Query()
+	if qerr != nil || st.State == svc.Stopped {
+		return nil
+	}
+	if _, cerr := s.Control(svc.Stop); cerr != nil && !errors.Is(cerr, windows.ERROR_SERVICE_NOT_ACTIVE) {
+		return fmt.Errorf("stop service %s: %w", windowsServiceName, cerr)
+	}
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		st, qerr := s.Query()
+		if qerr != nil || st.State == svc.Stopped {
+			return nil
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return nil
+}
+
 // InstallService creates (or updates) the Windows service and starts
-// it. Idempotent: an existing service gets its config refreshed.
-// Requires an elevated prompt.
+// it. Idempotent: an existing service gets its config refreshed and
+// is restarted if already running. Requires an elevated prompt.
 func InstallService(ctx context.Context, opts ServiceInstallOptions) error {
 	dataDir, err := absoluteDataDir(opts.DataDir)
 	if err != nil {
@@ -77,6 +96,7 @@ func InstallService(ctx context.Context, opts ServiceInstallOptions) error {
 	defer m.Disconnect()
 
 	cfg := windowsServiceConfig(exePath, dataDir, opts.IntervalSeconds)
+	updatedExisting := false
 	s, err := m.OpenService(windowsServiceName)
 	if err != nil {
 		if !isServiceNotExist(err) {
@@ -86,14 +106,22 @@ func InstallService(ctx context.Context, opts ServiceInstallOptions) error {
 		if err != nil {
 			return fmt.Errorf("create service %s: %w", windowsServiceName, err)
 		}
-	} else if err := s.UpdateConfig(cfg); err != nil {
-		s.Close()
-		return fmt.Errorf("update service %s: %w", windowsServiceName, err)
+	} else {
+		if err := s.UpdateConfig(cfg); err != nil {
+			s.Close()
+			return fmt.Errorf("update service %s: %w", windowsServiceName, err)
+		}
+		updatedExisting = true
 	}
 	defer s.Close()
 
 	if st, qerr := s.Query(); qerr == nil && st.State == svc.Running {
-		return nil
+		if !updatedExisting {
+			return nil
+		}
+		if err := stopServiceAndWait(s, 15*time.Second); err != nil {
+			return err
+		}
 	}
 	if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 		return fmt.Errorf("start service %s: %w", windowsServiceName, err)
@@ -119,18 +147,8 @@ func UninstallService(ctx context.Context, userMode bool) error {
 	}
 	defer s.Close()
 
-	if st, qerr := s.Query(); qerr == nil && st.State != svc.Stopped {
-		if _, cerr := s.Control(svc.Stop); cerr != nil && !errors.Is(cerr, windows.ERROR_SERVICE_NOT_ACTIVE) {
-			return fmt.Errorf("stop service %s: %w", windowsServiceName, cerr)
-		}
-		deadline := time.Now().Add(15 * time.Second)
-		for time.Now().Before(deadline) {
-			st, qerr := s.Query()
-			if qerr != nil || st.State == svc.Stopped {
-				break
-			}
-			time.Sleep(250 * time.Millisecond)
-		}
+	if err := stopServiceAndWait(s, 15*time.Second); err != nil {
+		return err
 	}
 	if err := s.Delete(); err != nil {
 		return fmt.Errorf("delete service %s: %w", windowsServiceName, err)

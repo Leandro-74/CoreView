@@ -100,7 +100,11 @@ func TestInstallUninstallStatusUserService(t *testing.T) {
 	if !strings.Contains(string(content), "ExecStart=/usr/local/bin/coreview-agent run -data-dir "+dataDir) {
 		t.Fatalf("unexpected unit content:\n%s", content)
 	}
-	wantCalls := []string{"--user daemon-reload", "--user enable --now coreview-agent.service"}
+	wantCalls := []string{
+		"--user daemon-reload",
+		"--user enable coreview-agent.service",
+		"--user restart coreview-agent.service",
+	}
 	if len(rec.calls) != len(wantCalls) {
 		t.Fatalf("systemctl calls = %v, want %v", rec.calls, wantCalls)
 	}
@@ -110,9 +114,19 @@ func TestInstallUninstallStatusUserService(t *testing.T) {
 		}
 	}
 
-	// Idempotent reinstall rewrites the same unit without error.
+	// Idempotent reinstall rewrites the unit and restarts the service
+	// so updated options take effect immediately.
+	rec.calls = nil
 	if err := InstallService(ctx, opts); err != nil {
 		t.Fatalf("second InstallService: %v", err)
+	}
+	if len(rec.calls) != len(wantCalls) {
+		t.Fatalf("second install systemctl calls = %v, want %v", rec.calls, wantCalls)
+	}
+	for i, want := range wantCalls {
+		if got := strings.Join(rec.calls[i], " "); got != want {
+			t.Fatalf("second install systemctl call %d = %q, want %q", i, got, want)
+		}
 	}
 
 	status, err := ServiceStatus(ctx, true)

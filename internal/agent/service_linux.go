@@ -143,8 +143,11 @@ func InstallService(ctx context.Context, opts ServiceInstallOptions) error {
 	if out, err := runSystemctl(ctx, append(scope, "daemon-reload")...); err != nil {
 		return systemctlError("systemctl daemon-reload", out, err)
 	}
-	if out, err := runSystemctl(ctx, append(scope, "enable", "--now", systemdUnitName)...); err != nil {
-		return systemctlError("systemctl enable --now", out, err)
+	if out, err := runSystemctl(ctx, append(scope, "enable", systemdUnitName)...); err != nil {
+		return systemctlError("systemctl enable", out, err)
+	}
+	if out, err := runSystemctl(ctx, append(scope, "restart", systemdUnitName)...); err != nil {
+		return systemctlError("systemctl restart", out, err)
 	}
 	return nil
 }
