@@ -169,3 +169,57 @@ func TestSettingsAndIncidentsBetween(t *testing.T) {
 		t.Fatalf("between = %+v, %v, want 2 in [from,to)", list, err)
 	}
 }
+
+func TestDeleteRuleResolvesActiveAndGuardsResolved(t *testing.T) {
+	s := openTemp(t)
+	dev := enrollTestDevice(t, s, "code-delrule", "srv")
+	r, err := s.CreateRule(Rule{
+		Name: "cpu-hi", DeviceID: dev.ID, Type: RuleTypeMetricThreshold,
+		Metric: "cpu_percent", Operator: "gt", Threshold: 80,
+		Severity: SeverityWarning, RepeatIntervalSeconds: 60, Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateRule(Rule{
+		Name: "bad\r\nheader", Type: RuleTypeHeartbeatLoss,
+		Severity: SeverityWarning, RepeatIntervalSeconds: 60, Enabled: true,
+	}); err != ErrInvalidRule {
+		t.Fatalf("control-char rule name err = %v, want ErrInvalidRule", err)
+	}
+	at := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	inc, err := s.CreateIncident(Incident{
+		Fingerprint: r.ID + "|" + dev.ID + "|cpu_percent", RuleID: r.ID, RuleName: r.Name,
+		DeviceID: dev.ID, Dimension: "metric", Metric: "cpu_percent",
+		Severity: SeverityWarning, State: IncidentFiring, FirstSeenAt: at,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteRule(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetIncident(inc.ID)
+	if err != nil || got.State != IncidentResolved || got.ResolvedAt == nil {
+		t.Fatalf("incident after rule delete = %+v, %v, want resolved", got, err)
+	}
+	if err := s.AckIncident(inc.ID, at.Add(time.Minute)); err != ErrInvalidIncidentAction {
+		t.Fatalf("ack on resolved = %v, want ErrInvalidIncidentAction", err)
+	}
+	if err := s.MarkIncidentFiring(inc.ID, at.Add(time.Minute)); err != ErrInvalidIncidentAction {
+		t.Fatalf("mark firing on resolved = %v, want ErrInvalidIncidentAction", err)
+	}
+	if _, err := s.EnqueueNotification(Notification{
+		ID: "perm-fail-1", DeviceID: dev.ID, Kind: NotifyFired,
+		Fingerprint: "fp", Severity: SeverityWarning, Title: "t", Body: "b", CreatedAt: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkNotificationPermanentFailure("perm-fail-1", "dead", at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := s.ListPendingNotifications(at.Add(time.Hour), 10)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("permanently failed notification still pending: %+v, %v", pending, err)
+	}
+}

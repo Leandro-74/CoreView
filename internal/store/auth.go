@@ -222,3 +222,13 @@ func (s *Store) DeleteUserSessions(userID, exceptHash string) error {
 		userID, exceptHash)
 	return err
 }
+
+// DeleteExpiredSessions removes sessions whose expires_at <= now.
+func (s *Store) DeleteExpiredSessions(now time.Time) (int64, error) {
+	res, err := s.db.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, fmtTime(now))
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}

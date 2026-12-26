@@ -199,3 +199,64 @@ func TestRunRetentionPurgesRawAndKeepsRollupsAndLastSeen(t *testing.T) {
 	hourly, _ := s.Rollups(dev.ID, bucket1hSeconds, old.Add(-time.Hour), now)
 	findRollup(t, hourly, old.Truncate(time.Hour), "cpu_percent")
 }
+
+func TestRunRetentionBoundarySafetyAndUnrolledOldRows(t *testing.T) {
+	s := openTemp(t)
+	dev := enrollTestDevice(t, s, "code-ret-bound", "srv")
+	now := time.Date(2026, 12, 24, 12, 3, 0, 0, time.UTC)
+	// Raw sample inside the active boundary 5m bucket [winStart, now-RawRetention):
+	// winStart = 12:00 on Dec 17; sample at 12:01 on Dec 17 must survive raw purge.
+	boundarySample := now.Add(-RawRetention).Add(-2 * time.Minute)
+	// Much older unrolled sample (10 days old) must be rolled up before raw purge deletes it.
+	ancientSample := now.Add(-10 * 24 * time.Hour).Add(500 * time.Millisecond)
+	insertCPUReport(t, s, dev.ID, 1, boundarySample, 25)
+	insertCPUReport(t, s, dev.ID, 2, ancientSample, 75)
+
+	stats, err := s.RunRetention(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.RawDeleted != 1 {
+		t.Fatalf("raw deleted = %d, want only the 10d ancient sample", stats.RawDeleted)
+	}
+	// Rerun at the next minute: boundary sample survived, so bucket remains intact.
+	if _, err := s.RunRetention(now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.Rollups(dev.ID, bucket5mSeconds, boundarySample.Add(-5*time.Minute), boundarySample.Add(5*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	findRollup(t, rows, boundarySample.Truncate(300*time.Second), "cpu_percent")
+
+	// Ancient 10d sample was rolled up before purge!
+	ancientRows, err := s.Rollups(dev.ID, bucket5mSeconds, ancientSample.Truncate(300*time.Second), ancientSample.Truncate(300*time.Second).Add(5*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	findRollup(t, ancientRows, ancientSample.Truncate(300*time.Second), "cpu_percent")
+
+	// alignedWindow includes trailing bucket when `to` has non-zero nanoseconds past boundary.
+	bStart, bEnd := alignedWindow(time.Unix(300, 0).UTC(), time.Unix(600, 1).UTC(), 300)
+	if bStart != 300 || bEnd != 900 {
+		t.Fatalf("alignedWindow ns ceiling = [%d,%d), want [300,900)", bStart, bEnd)
+	}
+
+	// Verify expired sessions are purged by RunRetention.
+	u, err := s.CreateUser("retuser", "hash-x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateSession(Session{
+		IDHash: "exp-hash", UserID: u.ID,
+		CreatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Second), LastSeenAt: now.Add(-time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RunRetention(now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetSessionUser("exp-hash"); err != ErrNotFound {
+		t.Fatalf("expired session still exists: %v", err)
+	}
+}

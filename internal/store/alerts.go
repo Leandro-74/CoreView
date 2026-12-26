@@ -29,6 +29,7 @@ const (
 	NotifyReport         = "report"
 	OutboxPending        = "pending"
 	OutboxSent           = "sent"
+	OutboxFailed         = "failed"
 	DefaultRepeatSeconds = 14400
 )
 
@@ -86,6 +87,11 @@ func validateRule(r Rule) error {
 		r.ForSeconds < 0 || r.KeepFiringForSeconds < 0 ||
 		r.RepeatIntervalSeconds <= 0 || r.Hysteresis < 0 {
 		return ErrInvalidRule
+	}
+	for _, ch := range r.Name {
+		if ch < 0x20 || ch == 0x7f {
+			return ErrInvalidRule
+		}
 	}
 	switch r.Type {
 	case RuleTypeHeartbeatLoss:
@@ -215,14 +221,97 @@ func (s *Store) UpdateRule(r Rule) (Rule, error) {
 }
 
 func (s *Store) DeleteRule(id string) error {
-	res, err := s.db.Exec(`DELETE FROM alert_rules WHERE id = ?`, id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	now := fmtTime(time.Now())
+	if _, err := tx.Exec(`
+		UPDATE incidents
+		SET state = 'resolved', resolved_at = COALESCE(resolved_at, ?),
+		    clear_since = NULL, active_fingerprint = NULL, updated_at = ?
+		WHERE rule_id = ? AND state != 'resolved'`, now, now, id); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM alert_rules WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
+}
+
+// ListActiveIncidents returns all non-resolved incidents oldest first.
+func (s *Store) ListActiveIncidents() ([]Incident, error) {
+	rows, err := s.db.Query(`
+		SELECT `+incidentColumns+` FROM incidents
+		WHERE state != 'resolved'
+		ORDER BY first_seen_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Incident
+	for rows.Next() {
+		inc, err := scanIncident(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, inc)
+	}
+	return out, rows.Err()
+}
+
+// ResolveActiveIncidentsForRule resolves active incidents belonging
+// to ruleID and returns the transitioned incidents (before state
+// changed to resolved, with ResolvedAt populated to at).
+func (s *Store) ResolveActiveIncidentsForRule(ruleID string, at time.Time) ([]Incident, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query(`
+		SELECT `+incidentColumns+` FROM incidents
+		WHERE rule_id = ? AND state != 'resolved'
+		ORDER BY first_seen_at, id`, ruleID)
+	if err != nil {
+		return nil, err
+	}
+	var resolved []Incident
+	for rows.Next() {
+		inc, err := scanIncident(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		resolved = append(resolved, inc)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	if len(resolved) == 0 {
+		return nil, nil
+	}
+	atStr := fmtTime(at)
+	if _, err := tx.Exec(`
+		UPDATE incidents
+		SET state = 'resolved', resolved_at = COALESCE(resolved_at, ?),
+		    clear_since = NULL, active_fingerprint = NULL, updated_at = ?
+		WHERE rule_id = ? AND state != 'resolved'`, atStr, atStr, ruleID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return resolved, nil
 }
 
 func boolInt(b bool) int {
@@ -436,38 +525,54 @@ func (s *Store) incidentExec(id string, query string, args ...any) error {
 	return nil
 }
 
+func (s *Store) incidentExecActive(id string, query string, args ...any) error {
+	full := append([]any{}, args...)
+	full = append(full, id)
+	res, err := s.db.Exec(query, full...)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, gerr := s.GetIncident(id); gerr != nil {
+			return gerr
+		}
+		return ErrInvalidIncidentAction
+	}
+	return nil
+}
+
 // TouchIncident records the latest evaluation sighting.
 func (s *Store) TouchIncident(id string, at time.Time, value *float64) error {
 	var valueAny any
 	if value != nil {
 		valueAny = *value
 	}
-	return s.incidentExec(id,
-		`UPDATE incidents SET last_seen_at = ?, value = ?, updated_at = ? WHERE id = ?`,
+	return s.incidentExecActive(id,
+		`UPDATE incidents SET last_seen_at = ?, value = ?, updated_at = ? WHERE id = ? AND state != 'resolved'`,
 		fmtTime(at), valueAny, fmtTime(at))
 }
 
 func (s *Store) MarkIncidentFiring(id string, at time.Time) error {
-	return s.incidentExec(id,
-		`UPDATE incidents SET state = 'firing', firing_since = ?, clear_since = NULL, updated_at = ? WHERE id = ?`,
+	return s.incidentExecActive(id,
+		`UPDATE incidents SET state = 'firing', firing_since = ?, clear_since = NULL, updated_at = ? WHERE id = ? AND state != 'resolved'`,
 		fmtTime(at), fmtTime(at))
 }
 
 func (s *Store) MarkIncidentClearSince(id string, at time.Time) error {
-	return s.incidentExec(id,
-		`UPDATE incidents SET clear_since = COALESCE(clear_since, ?), updated_at = ? WHERE id = ?`,
+	return s.incidentExecActive(id,
+		`UPDATE incidents SET clear_since = COALESCE(clear_since, ?), updated_at = ? WHERE id = ? AND state != 'resolved'`,
 		fmtTime(at), fmtTime(at))
 }
 
 func (s *Store) ClearIncidentClearSince(id string, at time.Time) error {
-	return s.incidentExec(id,
-		`UPDATE incidents SET clear_since = NULL, updated_at = ? WHERE id = ?`, fmtTime(at))
+	return s.incidentExecActive(id,
+		`UPDATE incidents SET clear_since = NULL, updated_at = ? WHERE id = ? AND state != 'resolved'`, fmtTime(at))
 }
 
 func (s *Store) ResolveIncident(id string, at time.Time) error {
-	return s.incidentExec(id,
+	return s.incidentExecActive(id,
 		`UPDATE incidents SET state = 'resolved', resolved_at = ?, clear_since = NULL,
-			active_fingerprint = NULL, updated_at = ? WHERE id = ?`,
+			active_fingerprint = NULL, updated_at = ? WHERE id = ? AND state != 'resolved'`,
 		fmtTime(at), fmtTime(at))
 }
 
@@ -480,8 +585,8 @@ func (s *Store) RecordIncidentNotification(id string, at time.Time) error {
 // AckIncident marks a human as having seen the incident. Ack alone
 // never resolves it and suppresses further repeat notifications.
 func (s *Store) AckIncident(id string, at time.Time) error {
-	return s.incidentExec(id,
-		`UPDATE incidents SET acked_at = COALESCE(acked_at, ?), updated_at = ? WHERE id = ?`,
+	return s.incidentExecActive(id,
+		`UPDATE incidents SET acked_at = COALESCE(acked_at, ?), updated_at = ? WHERE id = ? AND state != 'resolved'`,
 		fmtTime(at), fmtTime(at))
 }
 
@@ -490,8 +595,8 @@ func (s *Store) SnoozeIncident(id string, until time.Time, reason string, now ti
 	if !until.After(now) {
 		return ErrInvalidIncidentAction
 	}
-	return s.incidentExec(id,
-		`UPDATE incidents SET snooze_until = ?, snooze_reason = ?, updated_at = ? WHERE id = ?`,
+	return s.incidentExecActive(id,
+		`UPDATE incidents SET snooze_until = ?, snooze_reason = ?, updated_at = ? WHERE id = ? AND state != 'resolved'`,
 		fmtTime(until), strings.TrimSpace(reason), fmtTime(now))
 }
 
@@ -502,8 +607,8 @@ func (s *Store) SilenceIncident(id string, until time.Time, reason string, now t
 	if strings.TrimSpace(reason) == "" || !until.After(now) {
 		return ErrInvalidIncidentAction
 	}
-	return s.incidentExec(id,
-		`UPDATE incidents SET silence_until = ?, silence_reason = ?, updated_at = ? WHERE id = ?`,
+	return s.incidentExecActive(id,
+		`UPDATE incidents SET silence_until = ?, silence_reason = ?, updated_at = ? WHERE id = ? AND state != 'resolved'`,
 		fmtTime(until), strings.TrimSpace(reason), fmtTime(now))
 }
 
@@ -653,6 +758,31 @@ func (s *Store) IncidentsBetween(from, to time.Time) ([]Incident, error) {
 	return out, rows.Err()
 }
 
+// IncidentsOverlappingWindow returns incidents active during any
+// portion of [from, to) (first_seen_at < to and unresolved or
+// resolved_at >= from), ordered by first_seen_at. Used by report
+// builders (#12).
+func (s *Store) IncidentsOverlappingWindow(from, to time.Time) ([]Incident, error) {
+	rows, err := s.db.Query(`
+		SELECT `+incidentColumns+` FROM incidents
+		WHERE first_seen_at < ?
+		  AND (resolved_at IS NULL OR resolved_at >= ?)
+		ORDER BY first_seen_at, id`, fmtTime(to), fmtTime(from))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Incident
+	for rows.Next() {
+		inc, err := scanIncident(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, inc)
+	}
+	return out, rows.Err()
+}
+
 // MarkNotificationFailed records an attempt and schedules the next
 // one; the row stays pending for the worker's retry policy.
 func (s *Store) MarkNotificationFailed(id, message string, nextAttempt time.Time) error {
@@ -660,6 +790,22 @@ func (s *Store) MarkNotificationFailed(id, message string, nextAttempt time.Time
 		UPDATE notification_outbox
 		SET attempts = attempts + 1, next_attempt_at = ?, last_error = ?
 		WHERE id = ?`, fmtTime(nextAttempt), message, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// MarkNotificationPermanentFailure moves a permanently failing outbox
+// row out of pending so retries stop starving healthy deliveries.
+func (s *Store) MarkNotificationPermanentFailure(id, message string, _ time.Time) error {
+	res, err := s.db.Exec(`
+		UPDATE notification_outbox
+		SET status = ?, attempts = attempts + 1, next_attempt_at = NULL, last_error = ?
+		WHERE id = ?`, OutboxFailed, message, id)
 	if err != nil {
 		return err
 	}
