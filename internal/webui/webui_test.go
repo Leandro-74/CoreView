@@ -34,6 +34,13 @@ func TestHandlerRoutesAndHeaders(t *testing.T) {
 		t.Fatalf("GET /styles/tokens.css status=%d ct=%q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 
+	req = httptest.NewRequest(http.MethodGet, "/favicon.png", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "image/png") {
+		t.Fatalf("GET /favicon.png status=%d ct=%q, want 200 image/png", rec.Code, rec.Header().Get("Content-Type"))
+	}
+
 	req = httptest.NewRequest(http.MethodGet, "/js/main.js", nil)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
