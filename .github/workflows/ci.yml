@@ -66,4 +66,4 @@ jobs:
         with:
           gradle-version: "8.11.1"
       - name: Android unit tests and debug APK build
-        run: gradle -p android testDebugUnitTest assembleDebug
+        run: gradle -p android --max-workers=4 testDebugUnitTest assembleDebug
