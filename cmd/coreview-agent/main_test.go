@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -33,5 +34,30 @@ func TestResolveServiceInstallDataDir(t *testing.T) {
 	t.Setenv("COREVIEW_AGENT_DATA_DIR", envDir)
 	if got := resolveServiceInstallDataDir("", true); got != envDir {
 		t.Fatalf("env user mode = %q, want %q", got, envDir)
+	}
+}
+
+func TestReadEnrollmentCode(t *testing.T) {
+	t.Setenv("COREVIEW_ENROLL_CODE", "env-secret")
+
+	if got, err := readEnrollmentCode(" flag-secret ", ""); err != nil || got != "flag-secret" {
+		t.Fatalf("flag code = %q, %v", got, err)
+	}
+
+	dir := t.TempDir()
+	codePath := filepath.Join(dir, "code.txt")
+	if err := os.WriteFile(codePath, []byte("  file-secret-123 \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readEnrollmentCode("", codePath); err != nil || got != "file-secret-123" {
+		t.Fatalf("file code = %q, %v", got, err)
+	}
+
+	if _, err := readEnrollmentCode("", filepath.Join(dir, "missing.txt")); err == nil {
+		t.Fatal("missing code file should fail")
+	}
+
+	if got, err := readEnrollmentCode("", ""); err != nil || got != "env-secret" {
+		t.Fatalf("env code = %q, %v", got, err)
 	}
 }

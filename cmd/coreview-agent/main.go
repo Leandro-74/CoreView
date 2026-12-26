@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -66,23 +67,39 @@ func defaultDataDir() string {
 	return "coreview-agent-data"
 }
 
+func readEnrollmentCode(flagCode, codeFile string) (string, error) {
+	if s := strings.TrimSpace(flagCode); s != "" {
+		return s, nil
+	}
+	if codeFile != "" {
+		b, err := os.ReadFile(codeFile)
+		if err != nil {
+			return "", fmt.Errorf("read code file: %w", err)
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	return strings.TrimSpace(os.Getenv("COREVIEW_ENROLL_CODE")), nil
+}
+
 func enroll(args []string) error {
 	fs := flag.NewFlagSet("enroll", flag.ExitOnError)
 	serverURL := fs.String("server", "", "server base URL, e.g. http://127.0.0.1:8080")
 	code := fs.String("code", "", "one-time pairing code (or env COREVIEW_ENROLL_CODE)")
+	codeFile := fs.String("code-file", "", "file containing the one-time pairing code")
 	name := fs.String("name", "", "device name (default: hostname)")
 	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory (key, device info, spool)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *code == "" {
-		*code = os.Getenv("COREVIEW_ENROLL_CODE")
+	resolvedCode, err := readEnrollmentCode(*code, *codeFile)
+	if err != nil {
+		return err
 	}
 	if *serverURL == "" {
 		return errors.New("-server is required")
 	}
-	if *code == "" {
-		return errors.New("-code (or COREVIEW_ENROLL_CODE) is required")
+	if resolvedCode == "" {
+		return errors.New("-code, -code-file, or COREVIEW_ENROLL_CODE is required")
 	}
 	if *name == "" {
 		hostname, err := os.Hostname()
@@ -94,7 +111,7 @@ func enroll(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	client := agent.NewClient(*serverURL)
-	info, err := client.Enroll(ctx, *dataDir, *code, *name)
+	info, err := client.Enroll(ctx, *dataDir, resolvedCode, *name)
 	if err != nil {
 		return err
 	}
