@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Test (race)
+        run: go test -race -count=1 ./...
+      - name: Windows cross-compile and vet
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
+      - name: WebUI JS syntax
+        run: |
+          for f in $(find internal/webui/static/js -name '*.js'); do
+            cp "$f" /tmp/check.mjs
+            node --check /tmp/check.mjs
+          done
+      - name: Docker image builds
+        run: docker build -f packaging/docker/Dockerfile -t coreview-server:ci .

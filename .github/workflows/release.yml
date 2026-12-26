@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build release artifacts
+        env:
+          COREVIEW_GPG_PRIVATE_KEY: ${{ secrets.COREVIEW_GPG_PRIVATE_KEY }}
+          COREVIEW_GPG_KEY_ID: ${{ vars.COREVIEW_GPG_KEY_ID }}
+        run: |
+          SIGN_ARGS=""
+          if [ -n "$COREVIEW_GPG_PRIVATE_KEY" ] && [ -n "$COREVIEW_GPG_KEY_ID" ]; then
+            echo "$COREVIEW_GPG_PRIVATE_KEY" | gpg --batch --import
+            SIGN_ARGS="--sign $COREVIEW_GPG_KEY_ID"
+          fi
+          scripts/release.sh "$GITHUB_REF_NAME" $SIGN_ARGS
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" dist/"$GITHUB_REF_NAME"/* --title "CoreView $GITHUB_REF_NAME" --generate-notes
+      - name: Build and push Docker image
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build -f packaging/docker/Dockerfile --build-arg VERSION="$GITHUB_REF_NAME" \
+            -t "ghcr.io/leandro-74/coreview-server:$GITHUB_REF_NAME" \
+            -t ghcr.io/leandro-74/coreview-server:latest .
+          docker push "ghcr.io/leandro-74/coreview-server:$GITHUB_REF_NAME"
+          docker push ghcr.io/leandro-74/coreview-server:latest
