@@ -106,7 +106,7 @@ jobs:
         run: |
           mkdir -p release-out
           find apps/desktop/src-tauri/target/release/bundle -type f \
-            \( -name '*.deb' -o -name '*.AppImage' -o -name '*.msi' -o -name '*-setup.exe' \) \
+            \( -name '*.deb' -o \( -name '*.AppImage' ! -name 'linuxdeploy*' \) -o -name '*.msi' -o -name '*-setup.exe' \) \
             -exec cp {} release-out/ \;
           if [ -z "$(ls -A release-out)" ]; then
             echo "no desktop installer bundles produced" >&2
