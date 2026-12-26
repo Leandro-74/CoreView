@@ -262,6 +262,13 @@ subscribe(() => {
   renderCurrentView(lastRenderedRoute !== store.route);
 });
 
+// Back/forward-cache restores can resurrect a stale dashboard
+// snapshot (possibly with a since-killed session); force a refresh
+// so a dead session bounces to the auth screen via the 401 handler.
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && store.user) refreshData(true);
+});
+
 // The skip link must move focus into the app without changing the
 // hash: "#view-root" would otherwise be parsed as a route by
 // applyHashState and bounce the user to the overview.
