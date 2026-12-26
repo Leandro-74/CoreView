@@ -126,7 +126,9 @@ evidence are three separate axes:
   `device_class` (`notebook_desktop`, `server`, `android_economical`,
   `android_fgs`) for timer thresholds (`400` invalid class, `404`
   unknown device, `403` for `viewer` sessions). Returns
-  `200 {"id": "...", "device_class": "..."}`.
+  `200 {"id": "...", "device_class": "..."}`. Clients may also send an
+  optional validated `device_class` hint on `POST /api/v1/enroll`
+  (ADR-0006; defaults to `notebook_desktop` when omitted).
 - `GET /api/v1/viewer/config` — read-only polling configuration
   for client apps (`{"report_interval_seconds": <1..3600>}`),
   accessible to `viewer` and `admin` sessions.
