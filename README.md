@@ -34,10 +34,11 @@ Implemented in the base:
 - Log in to the dashboard with an account password (Argon2id + server-side sessions); the admin token still serves API/scripts.
 - Use the embedded web dashboard GUI (light/dark/system themes, customizable accent colors, English/Portuguese UI, device selector with active status dots, interactive SVG metric charts, timeline, incident inbox, alert rules editor, QR device enrollment, and settings).
 - Run the Tauri v2 desktop companion app (`apps/desktop/`) on Linux and Windows with system tray support, local `coreview-agent` enrollment and boot-time service management, and a read-only viewer dashboard.
+- Use the Android Kotlin/Compose app (`android/`, `#15`) with WorkManager periodic background telemetry (opt-in Foreground Service), Keystore-protected Ed25519 identity, QR enrollment, and a read-only viewer dashboard.
 
 Still planned:
 
-- Android agent and companion viewer app (`#15`).
+- Multi-day OEM gap validation on physical Android devices (`#15`).
 - Signed release bundles and desktop installers.
 
 ## Requirements
@@ -190,6 +191,7 @@ Browser accounts are separate from agent credentials and from the bearer admin t
 
 ```
 CoreView/
+├── android/              # Kotlin/Compose Android app (WorkManager agent, QR enroll, read-only dashboard)
 ├── apps/desktop/         # Tauri v2 companion app (Linux/Windows tray, service control, read-only dashboard)
 ├── cmd/coreview/         # server binary (API and embedded web dashboard)
 ├── cmd/coreview-agent/   # agent binary (Linux/Windows)

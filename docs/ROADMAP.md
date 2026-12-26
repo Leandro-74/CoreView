@@ -31,7 +31,7 @@ commit as the change.
 | P10 — Web dashboard GUI (**Done**) | #4 | #6, #8, #13; #10 for inbox | `internal/webui/*`, `docs/GUI_API.md` | Done: G1–G4 embedded in server binary (`//go:embed`) and verified end-to-end |
 | P11 — Release packaging and signed releases (**Done**) | #14 | #1 | `packaging/`, release docs/scripts | Outsider installs from artifacts using only the README; checksums verify |
 | P12 — Desktop companion app (Tauri v2, Linux & Windows) (**Done**) | #30 | #9, #28, ADR-0005 | `apps/desktop/` | System tray, local agent enrollment/service control, and read-only viewer dashboard built/tested on Linux & Windows CI |
-| P13 — Android agent & viewer app (Kotlin, Compose, WorkManager) | #15 | #6, #28, ADR-0005 | New `android/` | Measured multi-day gaps on ≥2 OEMs; QR enrollment and read-only viewer dashboard work |
+| P13 — Android agent & viewer app (Kotlin, Compose, WorkManager) | #15 | #6, #28, ADR-0005 | `android/` | App + tests + CI APK build landed; open pending multi-day OEM gap measurements on ≥2 devices |
 
 Umbrella issues: #3 (alerts and reports) is the epic for P6–P8 —
 implement in the child issues, not in #3. #4 is P10 itself.

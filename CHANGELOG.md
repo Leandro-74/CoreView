@@ -65,6 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   persistence for `viewer` tokens, secret-safe local `coreview-agent`
   enrollment (`-code-file`) and boot-time service management, and a
   read-only fleet/device monitoring dashboard (#30).
+- Android companion app (`android/`, Kotlin + Jetpack Compose):
+  `WorkManager` periodic boot-persistent background telemetry with
+  opt-in Foreground Service mode, Keystore-encrypted Ed25519 device
+  identity, bounded offline spool, CameraX/ZXing QR enrollment, and a
+  read-only `viewer` monitoring dashboard (#15).
 
 ### Fixed
 

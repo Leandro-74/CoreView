@@ -130,6 +130,22 @@ cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
 Ensure `coreview-agent` (`coreview-agent.exe` on Windows) is placed next
 to the desktop executable, on `PATH`, or referenced via `COREVIEW_AGENT_BIN`.
 
+## Android companion app (`android/`, #15)
+
+The native Kotlin/Compose Android app runs `WorkManager` periodic
+background collection (15 min default, restarting at boot via
+`BOOT_COMPLETED`) with an explicit opt-in Foreground Service mode, stores
+the Ed25519 key seed encrypted under `AndroidKeyStore`, supports CameraX
+QR code enrollment from Web Admin, and includes a read-only `viewer`
+monitoring dashboard.
+
+Build a debug APK locally with JDK 17 and Gradle 8.11+ (with the Android
+SDK installed, or inspect the CI `android` job output):
+
+```bash
+gradle -p android testDebugUnitTest assembleDebug
+```
+
 ## Backup before upgrading
 
 ```bash

@@ -34,10 +34,11 @@ Implementado na base:
 - Entrar no painel com senha de conta (Argon2id + sessões no servidor); o token de administrador continua para API/scripts.
 - Usar o painel gráfico web embutido (temas claro/escuro/sistema, cores de destaque personalizáveis, interface em Inglês/Português, seletor de dispositivos com indicador de atividade, gráficos SVG interativos, linha do tempo, incidentes, regras de alerta, pareamento por QR Code e configurações).
 - Usar o aplicativo desktop Tauri v2 (`apps/desktop/`) no Linux e Windows com bandeja do sistema, inscrição local do `coreview-agent`, controle do serviço no boot e painel viewer somente leitura.
+- Usar o aplicativo Android em Kotlin/Compose (`android/`, `#15`) com telemetria em background via WorkManager (Foreground Service opt-in), identidade Ed25519 protegida por Keystore, inscrição via QR Code e painel viewer somente leitura.
 
 Ainda planejados:
 
-- Agente e aplicativo viewer Android (`#15`).
+- Medição de lacunas em múltiplos dias em aparelhos Android físicos (`#15`).
 - Pacotes assinados e instaladores desktop.
 
 ## Requisitos
@@ -183,6 +184,7 @@ Contas de navegador são separadas das credenciais dos agentes e do token bearer
 
 ```
 CoreView/
+├── android/              # aplicativo Android Kotlin/Compose (agente WorkManager, QR, painel somente leitura)
 ├── apps/desktop/         # aplicativo desktop Tauri v2 (bandeja, controle de serviço, painel somente leitura)
 ├── cmd/coreview/         # binário do servidor (API e painel web embutido)
 ├── cmd/coreview-agent/   # binário do agente (Linux/Windows)
