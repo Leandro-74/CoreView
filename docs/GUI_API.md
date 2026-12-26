@@ -30,7 +30,16 @@ and must never depend on server internals.
 
 - All session-authenticated non-`GET`/`HEAD` requests to `/api/v1/*`
   MUST include `X-CoreView-Request: 1` (the server returns `403`
-  without it).
+  without it). This covers the admin endpoints and the
+  session-authenticated auth mutations (`POST /auth/logout`,
+  `POST /auth/password`); the pre-auth endpoints (`setup`, `login`)
+  hold no ambient credential yet and are exempt server-side, but the
+  dashboard sends the header on every call regardless.
+- The session cookie is `HttpOnly; SameSite=Lax`; its `Secure` flag
+  requires TLS, a trusted `X-Forwarded-Proto: https`, or
+  `COREVIEW_COOKIE_SECURE=1`. Behind a TLS-terminating proxy set
+  `COREVIEW_COOKIE_SECURE=1` so the cookie is never sent over
+  plaintext HTTP off-loopback.
 - Admin endpoints share an IP rate limit of **120 requests/minute**
   (`adminRatePerMinute`). The dashboard matches the server's
   `report_interval_seconds` (1 s default), pauses when the tab is hidden,
@@ -54,8 +63,14 @@ and must never depend on server internals.
   `network_rx_bytes` and `network_tx_bytes` are cumulative counters;
   throughput rates are derived across consecutive samples with matching
   `boot_id` and non-decreasing counter values.
-- `GET /api/v1/devices/{id}/timeline?since=&until=&limit=&offset=` —
-  returns merged derived and stored timeline events (`at ASC`).
+- `GET /api/v1/devices/{id}/timeline?since=&until=&order=&limit=&offset=`
+  — returns merged derived and stored timeline events. `order=asc`
+  (default) returns the oldest page (`at ASC`); `order=desc` returns
+  the newest page first, with `limit`/`offset` applied from the end
+  of the window — fetch `desc` and reverse client-side when only the
+  most recent events matter. Retrospective gap causes on
+  `contact_recovered` events arrive as `data.segment_cause` /
+  `data.segment_confidence` (not top-level `cause`).
 
 ### Honest State Presentation
 
@@ -73,7 +88,12 @@ evidence are three separate axes:
 - `POST /api/v1/admin/enrollments` — creates a single-use pairing code.
   Returns `201 {"code": "...", "expires_at": "..."}`.
   CLI enrollment uses `COREVIEW_ENROLL_CODE='<code>'` so the secret
-  stays out of shell history/process arguments.
+  stays out of shell history/process arguments. Creating a new code
+  does not invalidate earlier codes; they stay valid until their TTL.
+  The dashboard QR encodes `{"server": "<dashboard origin>", "code":
+  "<code>"}`: no in-repo scanner consumes it yet (the agent CLI takes
+  `-server`/`-code` flags), and `server` is only reachable from
+  another device if the dashboard origin itself is.
 - `POST /api/v1/admin/devices/{id}/revoke` — immediately revokes a
   device (`retired` state). Returns `200 {"revoked": true}`.
 - `GET /api/v1/admin/settings` — returns

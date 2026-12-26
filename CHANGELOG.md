@@ -38,3 +38,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dashboard polling unified with `report_interval_seconds`, semantic
   link navigation with URL query state, accessibility and `Intl`
   formatting pass, and backend handoff documentation in `docs/GUI_CHANGES.md` (#16).
+
+### Fixed
+
+- Dashboard data freshness: reports and timeline are now fetched
+  newest-first (new `order` parameter on the timeline endpoint) so
+  charts and recent panels show the requested window instead of its
+  oldest slice; stale refresh responses are discarded and forced
+  refreshes coalesced (#17).
+- Dashboard interaction bugs: unscannable enrollment QR codes
+  (reversed format bits, skipped alignment patterns), keyboard focus
+  destroyed by polls, deep-link URL state clobbering, skip-link hash
+  hijack, enrollment dialog reopening after close, wrong-password
+  logout bounce, missing fetch timeout, and leaked chart listeners
+  (#18).
+- Dashboard hardening: CSRF header now enforced on logout and
+  password change, embedded directory listings rejected, CSP present
+  on all dashboard responses with `style-src-attr` split,
+  `X-Frame-Options: DENY`, enrollment codes cleared from the closed
+  dialog DOM, and chart colors validated before interpolation (#19).
