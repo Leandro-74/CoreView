@@ -12,7 +12,8 @@ and must never depend on server internals.
   exists and sets the `HttpOnly; SameSite=Lax` `coreview_session` cookie.
   Body: `{"username": "...", "password": "..."}`.
   Validation: username `^[a-z0-9_.-]{3,64}$` (lowercased/trimmed),
-  password `15..256` runes. Returns `201 {"username": "..."}` or `409` if
+  password `8..256` runes containing uppercase, lowercase, digit, and
+  special character. Returns `201 {"username": "..."}` or `409` if
   already configured.
 - `POST /api/v1/auth/login` — authenticates an existing account and sets
   `coreview_session`. Body: `{"username": "...", "password": "..."}`.

@@ -2,6 +2,7 @@ import { api, ApiError } from "../api.js";
 import { esc } from "../format.js";
 import { getLang, setLang, t } from "../i18n.js";
 import { icon } from "../icons.js";
+import { bindPasswordMeter, checkPasswordPolicy, passwordErrorKey } from "../password.js";
 
 const USERNAME_RE = /^[a-z0-9_.\-]{3,64}$/;
 
@@ -53,7 +54,7 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
               <input class="input" id="auth-password" name="password" type="password" autocomplete="${setupRequired ? "new-password" : "current-password"}" required>
               ${setupRequired ? `
                 <div class="pw-meter" aria-hidden="true"><div class="pw-meter-fill" id="auth-pw-fill"></div></div>
-                <span class="field-hint" id="auth-pw-hint">${esc(t("auth.password_hint", { count: 0 }))}</span>
+                <div class="pw-rules" id="auth-pw-rules" aria-live="polite"></div>
               ` : ""}
             </div>
 
@@ -111,15 +112,9 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
 
   const pwInput = container.querySelector("#auth-password");
   const pwFill = container.querySelector("#auth-pw-fill");
-  const pwHint = container.querySelector("#auth-pw-hint");
-  if (setupRequired && pwInput && pwFill && pwHint) {
-    pwInput.addEventListener("input", () => {
-      const len = [...pwInput.value].length;
-      const pct = Math.min(100, Math.round((len / 15) * 100));
-      pwFill.style.width = `${pct}%`;
-      pwFill.classList.toggle("is-ok", len >= 15);
-      pwHint.textContent = t("auth.password_hint", { count: len });
-    });
+  const pwRules = container.querySelector("#auth-pw-rules");
+  if (setupRequired && pwInput && pwFill && pwRules) {
+    bindPasswordMeter(pwInput, pwFill, pwRules);
   }
 
   const form = container.querySelector("#auth-form");
@@ -144,13 +139,9 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
         userInput.focus();
         return;
       }
-      if ([...password].length < 15) {
-        errEl.textContent = t("auth.err_password_len");
-        pwInput.focus();
-        return;
-      }
-      if ([...password].length > 256) {
-        errEl.textContent = t("auth.err_password_long");
+      const pwRes = checkPasswordPolicy(password);
+      if (!pwRes.ok) {
+        errEl.textContent = t(passwordErrorKey(pwRes));
         pwInput.focus();
         return;
       }

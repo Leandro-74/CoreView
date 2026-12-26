@@ -135,6 +135,28 @@
   background: var(--status-online);
 }
 
+.pw-rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.pw-rule {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+}
+
+.pw-rule.is-met {
+  color: var(--status-online);
+  background: var(--status-online-bg);
+  border-color: transparent;
+}
+
 /* Workspace Shell */
 .workspace {
   display: flex;

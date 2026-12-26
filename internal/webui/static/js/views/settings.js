@@ -4,6 +4,7 @@ import { showToast } from "../components/toast.js";
 import { esc, formatRelative } from "../format.js";
 import { getLang, safeT, setLang, t } from "../i18n.js";
 import { deviceClassIcon, icon } from "../icons.js";
+import { bindPasswordMeter, checkPasswordPolicy, passwordErrorKey } from "../password.js";
 import { getIntervalSeconds, refreshData, routeHref, setServerInterval, store } from "../state.js";
 
 const TABS = [
@@ -438,6 +439,10 @@ function renderAccount(pane) {
         <div class="field">
           <label class="field-label" for="pw-new">${esc(t("account.new_pw"))}</label>
           <input class="input" id="pw-new" name="new_password" type="password" autocomplete="new-password" ${isSession ? "required" : "disabled"}>
+          ${isSession ? `
+            <div class="pw-meter" aria-hidden="true"><div class="pw-meter-fill" id="pw-new-fill"></div></div>
+            <div class="pw-rules" id="pw-new-rules" aria-live="polite"></div>
+          ` : ""}
         </div>
         <div class="field">
           <label class="field-label" for="pw-conf">${esc(t("account.confirm_pw"))}</label>
@@ -455,6 +460,13 @@ function renderAccount(pane) {
     document.getElementById("logout-btn")?.click();
   });
 
+  const newPwInput = pane.querySelector("#pw-new");
+  const resetMeter = bindPasswordMeter(
+    newPwInput,
+    pane.querySelector("#pw-new-fill"),
+    pane.querySelector("#pw-new-rules")
+  );
+
   pane.querySelector("#pw-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const errEl = pane.querySelector("#pw-err");
@@ -465,13 +477,9 @@ function renderAccount(pane) {
     const cur = pane.querySelector("#pw-cur").value;
     const nw = newInput.value;
     const cf = confInput.value;
-    if ([...nw].length < 15) {
-      errEl.textContent = t("auth.err_password_len");
-      newInput.focus();
-      return;
-    }
-    if ([...nw].length > 256) {
-      errEl.textContent = t("auth.err_password_long");
+    const pwRes = checkPasswordPolicy(nw);
+    if (!pwRes.ok) {
+      errEl.textContent = t(passwordErrorKey(pwRes));
       newInput.focus();
       return;
     }
@@ -486,11 +494,16 @@ function renderAccount(pane) {
       await api.changePassword(cur, nw);
       showToast(t("account.pw_updated"), "success");
       pane.querySelector("#pw-form").reset();
+      resetMeter();
     } catch (err) {
       errEl.textContent = err instanceof ApiError && err.status === 401
         ? t("account.err_current_pw")
         : err.message || t("common.unknown_error");
-      pane.querySelector("#pw-cur")?.focus();
+      if (err instanceof ApiError && err.status === 400) {
+        newInput.focus();
+      } else {
+        pane.querySelector("#pw-cur")?.focus();
+      }
     } finally {
       btn.disabled = false;
       btn.textContent = t("account.change_pw");
