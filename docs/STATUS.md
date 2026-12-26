@@ -62,6 +62,11 @@ profile/packaging polish (#31, #32) have landed on `main`:
   (`.deb`/`.AppImage`) and Windows (`.msi`/NSIS) desktop installers
   bundling `coreview-agent` as a sidecar (`tauri.release.conf.json`),
   plus Android APK release artifacts with optional keystore signing.
+- `#33`: Added `scripts/install-vps.sh` (bundled in Linux release
+  archives and published as a standalone release asset covered by
+  `SHA256SUMS`) to automate systemd installation and backup-safe
+  upgrades on Linux VPS hosts, bumped package versions to `0.2.0`,
+  cut `CHANGELOG.md` `0.2.0`, and published release `v0.2.0`.
 
 The project is licensed under Apache-2.0. macOS and iOS are out of scope
 (maintainer decision). The project is published at
@@ -72,7 +77,8 @@ current system for this session is Arch Linux.
 
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
-| Arch Linux + GitHub Actions (Linux, Windows, Android) | #31, Android `pt-BR`, #32 (`8646918`, 2026-12-26) | Local Arch Linux: YAML parse on `.github/workflows/{ci,release}.yml`, `go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `go test -race -count=1 ./...`, `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (5/5), `cargo check` without sidecar, WebUI JS syntax + i18n parity (307 keys), Desktop JS syntax, Android XML parity (134 keys); GitHub Actions run `52001973172`: `check` (`1m4s`), `desktop (ubuntu-latest)` (`1m1s`), `desktop (windows-latest)` (`1m53s`), `android` (`1m33s`) | Pass on Arch Linux and all 4 GitHub Actions CI jobs. Remaining unverified on physical target hardware: tagged release installer/APK run (`v*` tag not yet pushed), live Windows desktop/UAC & post-#27 SCM/ACL runtime checks on the Windows notebook, and physical Android device boot/QR tests plus multi-day OEM gap measurements (#15) |
+| Arch Linux + GitHub Actions (Linux, Windows, Android) | #33 / `v0.2.0` (`a4531d3`, tag `v0.2.0`, 2026-12-26) | Local Arch Linux: `bash -n` on `scripts/{install-vps,release}.sh`, `scripts/release.sh v0.2.0` archive + `sha256sum -c SHA256SUMS`, `install-vps.sh` `--help` / `--dry-run` / invalid-arg rejection, YAML parse on `.github/workflows/release.yml`, `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (5/5), `cargo check`, `go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `go test -race -count=1 ./...`; GitHub Actions CI run `52003362611` (`check` `1m18s`, `desktop (ubuntu-latest)` `1m14s`, `desktop (windows-latest)` `1m46s`, `android` `1m22s`); GitHub Actions Release run `52003617032` (`artifacts` `1m29s`, `docker` `46s`, `desktop (ubuntu-latest)` `5m42s`, `desktop (windows-latest)` `8m3s`, `android` `1m11s`) | Pass on Arch Linux, all 4 CI jobs, and all 5 `v0.2.0` Release jobs (15 published assets on `v0.2.0` plus `ghcr.io/leandro-74/coreview-server:v0.2.0`; binaries/APK unsigned pending maintainer signing keys). Remaining unverified on physical target hardware: live `install-vps.sh` execution on a VPS, live Windows desktop/installer & post-#27 SCM/ACL runtime checks on the Windows notebook, and physical Android device boot/QR tests plus multi-day OEM gap measurements (#15) |
+| Arch Linux + GitHub Actions (Linux, Windows, Android) | #31, Android `pt-BR`, #32 (`8646918`, 2026-12-26) | Local Arch Linux + GitHub Actions run `52001973172` (all 4 CI jobs) | Pass |
 | Arch Linux + GitHub Actions (Linux, Windows, Android) | Phase 3 (#15 implementation) (`5c9dbc0`, 2026-12-26) | Local Go/Rust/JS checks + GitHub Actions run `51994191408` (all 4 jobs) | Pass |
 | Arch Linux + GitHub Actions (Linux & Windows) | Phase 2 (#30) (`0943a46`, 2026-12-26) | Local Go/Rust/JS checks + GitHub Actions run `51991426676` | Pass |
 | Arch Linux | Phase 1 (#27, #28, #29) (`d98a6fe`, 2026-12-26) | `go vet`, Windows cross-vet/build, `go test -race -count=1 ./...`, `bash -n scripts/release.sh`; CI green | Pass |
@@ -92,23 +98,27 @@ stay in local configuration only (see `AGENTS.md`).
 
 - P0 (#1, #5), P1 (#6), P2 (#7), P3 (#8), P4 (#9), P5 (#2), P6 (#10),
   P7 (#11), P8 (#12), P9 (#13), P10 (#4, #16–#19), P11 (#14),
-  P12 (#30), #20–#32, and ADR-0005 are complete on `main`.
+  P12 (#30), #20–#33, release `v0.2.0`, and ADR-0005 are complete on `main`.
 - P13 (#15): Android app (`android/`) implemented, localized (`en`/`pt-BR`),
-  unit-tested, and APK-built in CI; remains open pending physical
-  multi-day OEM gap measurements and device smoke tests.
+  unit-tested, and APK-built in CI (`v0.2.0` release asset published);
+  remains open pending physical multi-day OEM gap measurements and device
+  smoke tests.
 
 ## Next steps
 
 - Physical-device verification:
-  - Test #27 (Windows SCM/ACL fixes) and #30 (Tauri v2 desktop app)
-    live on the maintainer's Windows notebook (and Linux desktop).
-  - Sideload/test `android/` APK on ≥2 physical Android OEM devices,
-    assign `android_economical` / `android_fgs` in Web Admin, verify QR
-    enrollment and boot persistence, and record multi-day gap
+  - Test `install-vps.sh` live on the maintainer's Linux ARM64 VPS and
+    verify `coreview.service` + agent enrollment (`device_class=server`).
+  - Test #27 (Windows SCM/ACL fixes) and #30 / `v0.2.0` installers
+    (`.msi` / NSIS `.exe` / `.deb` / `.AppImage`) live on the
+    maintainer's Windows notebook and Linux desktop.
+  - Sideload/test the `v0.2.0` Android APK on ≥2 physical Android OEM
+    devices, assign `android_economical` / `android_fgs` in Web Admin,
+    verify QR enrollment and boot persistence, and record multi-day gap
     measurements to close #15.
-- Cut a new tagged release (e.g. `v0.2.0`) to exercise the expanded
-  `.github/workflows/release.yml` desktop installer and Android APK
-  jobs, and optionally configure GPG/Authenticode/Android signing keys.
+- Maintainer signing keys (optional future release hardening): configure
+  GPG (`COREVIEW_GPG_*`), Authenticode, and Android release keystore
+  (`COREVIEW_ANDROID_KEYSTORE_*`) secrets.
 - Remaining polish: formalize D6 and extend dashboard pagination beyond
   current list caps.
 
