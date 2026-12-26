@@ -287,6 +287,7 @@ const DICT = {
     "account.confirm_pw": "Confirm new password",
     "account.change_pw": "Update password",
     "account.pw_updated": "Password updated",
+    "account.err_current_pw": "Current password is incorrect.",
     "account.bearer_note": "Password changes are only available when signed in with a dashboard account session.",
 
     "common.save": "Save",
@@ -587,6 +588,7 @@ const DICT = {
     "account.confirm_pw": "Confirmar nova senha",
     "account.change_pw": "Atualizar senha",
     "account.pw_updated": "Senha atualizada",
+    "account.err_current_pw": "A senha atual está incorreta.",
     "account.bearer_note": "Alteração de senha disponível apenas em sessões iniciadas com usuário e senha.",
 
     "common.save": "Salvar",

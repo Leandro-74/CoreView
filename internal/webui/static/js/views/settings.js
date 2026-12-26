@@ -1,4 +1,4 @@
-import { api } from "../api.js";
+import { api, ApiError } from "../api.js";
 import { openConfirmDialog, openEnrollDialog } from "../components/modals.js";
 import { showToast } from "../components/toast.js";
 import { esc, formatRelative } from "../format.js";
@@ -224,7 +224,12 @@ function renderNotifications(pane) {
       } catch (err) {
         showToast(err.message || t("common.unknown_error"), "error");
       } finally {
-        store.channels = (await api.listNotifyChannels()) || [];
+        try {
+          store.channels = (await api.listNotifyChannels()) || [];
+        } catch (_) {
+          // Keep the last known channel health if the refresh fails;
+          // the pane re-render below re-enables the test button.
+        }
         renderNotifications(pane);
       }
     });
@@ -460,6 +465,11 @@ function renderAccount(pane) {
       newInput.focus();
       return;
     }
+    if ([...nw].length > 256) {
+      errEl.textContent = t("auth.err_password_long");
+      newInput.focus();
+      return;
+    }
     if (nw !== cf) {
       errEl.textContent = t("auth.err_password_match");
       confInput.focus();
@@ -472,7 +482,9 @@ function renderAccount(pane) {
       showToast(t("account.pw_updated"), "success");
       pane.querySelector("#pw-form").reset();
     } catch (err) {
-      errEl.textContent = err.message || t("common.unknown_error");
+      errEl.textContent = err instanceof ApiError && err.status === 401
+        ? t("account.err_current_pw")
+        : err.message || t("common.unknown_error");
       pane.querySelector("#pw-cur")?.focus();
     } finally {
       btn.disabled = false;
