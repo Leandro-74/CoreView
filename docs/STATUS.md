@@ -22,7 +22,15 @@ for API/scripts) is implemented (#13), with `GET /api/v1/auth/status`
 and the embedded web dashboard GUI covering G1–G4 implemented (#4) and
 refined for neutral achromatic surfaces, unified `report_interval_seconds`
 polling, accessibility, and backend handoff documentation in
-`docs/GUI_CHANGES.md` (#16). The
+`docs/GUI_CHANGES.md` (#16). A full security, API-contract, and
+correctness review of the dashboard (#17, #18, #19) found no
+critical/high/medium security issues and no exploitable XSS; all
+confirmed findings are fixed: newest-window reports/timeline fetching
+(with a new server `order` parameter on the timeline endpoint),
+coalesced/stale-proof refreshes, scannable enrollment QR codes,
+chart listener leak, focus/URL-state/dialog/routing bugs, fetch
+timeouts, CSRF enforcement on auth mutations, directory-listing and
+CSP hardening. The
 project is licensed under Apache-2.0. macOS and iOS are out of scope
 (maintainer decision); Android is a later phase. The project is
 published at https://github.com/Leandro-74/CoreView (public, `main`
@@ -32,6 +40,7 @@ pushed). The current system for this session is Arch Linux.
 
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
+| Arch Linux | dashboard review fixes (#17, #18, #19) (2026-12-25) | `go vet ./...`, `go test -count=1 ./...` (incl. new CSRF, directory-listing/CSP, QR-source-pin, and timeline-desc store tests), `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `node --check` on every static JS module, i18n parity script (297 keys per locale, no missing literal keys), QR rasterized + `zbarimg` decode of 5 payloads, live loopback smoke on `127.0.0.1:18080` with real `coreview-agent` (enrollment, restarts, reports) plus headless Firefox screenshot of the boot shell | All Go tests/vet/Windows build and JS checks pass; QR payloads decode exactly; live smoke confirms CSP + `X-Frame-Options` on `/`, `/js/` 404, CSRF 403 on headerless logout/password change, 401 for wrong current password, timeline `order=desc` newest-first, and newest-first reports. Limitation: no browser-automation driver was available this session (headless screenshot only captured the boot shell before async bootstrap), so an interactive browser re-check of the dashboard remains recommended |
 | Arch Linux | base implementation; P0/P1 docs sessions, P2 retention (#7), P3 state/events (#8), P6 alerts (#10), P7 notify (#11), P8 reports (#12), P9 auth (#13), P10 web dashboard GUI (#4, #16) (2026-12-25) | `go vet ./...`, `go test -count=1 ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, static UI detector scan, plus live end-to-end browser verification on `127.0.0.1:18080` with real `coreview-agent` at 1 s cadence | All Go tests, vet, Windows cross-compile, and detector checks pass; live browser verification confirmed pure neutral surfaces in light/dark themes, 1 s unified polling (19 consecutive ticks with 0 HTTP 429s), single interval selector, semantic links and URL state restore, skip link, PT-BR `Intl.NumberFormat` decimals, and mobile `390x844` drawer toggle with zero console/network errors |
 | Windows | — | amd64 cross-compile of both binaries | Unverified at runtime (notebook SSH pending, below) |
 | Linux ARM64 VPS (Ubuntu 24.04, Tailscale SSH) | base implementation | ARM64 server + agent smoke test on loopback: health check, enrollment, 4 reports at 1 s stored with metrics; test directory removed afterwards | Base smoke test passes on aarch64 |
@@ -95,7 +104,18 @@ setup is pending before it can be used for integration tests.
   refined with pure neutral gray surfaces, unified
   `report_interval_seconds` dashboard cadence, web guidelines
   accessibility/performance pass, and backend handoff log in
-  `docs/GUI_CHANGES.md` (#16).
+  `docs/GUI_CHANGES.md` (#16). Post-P10 dashboard review complete:
+  #17 (newest-window fetching via `order=desc` on reports/timeline,
+  fixed 10 s slow-sync cadence, refresh coalescing with stale-response
+  guards, segment-cause presentation, incident value formatting,
+  explicit list-cap notes), #18 (QR format/alignment fixes, focus
+  preservation across polls, deep-link and skip-link routing,
+  enrollment dialog lifecycle, fetch timeout, auth-form state
+  preservation, clipboard fallback, severity/metric/aria
+  localization, unknown-enum fallbacks), and #19 (CSRF header on
+  logout/password change, directory-listing rejection, CSP on early
+  returns + `style-src-attr` split, `X-Frame-Options`, dialog secret
+  clearing, chart-color validation).
   Research synthesis and external cross-checks remain recorded in
   `docs/RESEARCH.md`.
 
@@ -108,6 +128,12 @@ setup is pending before it can be used for integration tests.
 - Run the prototype spikes listed in `docs/RESEARCH.md` before fixing
   exact numbers (timers, thresholds, footprint), as called out in the
   accepted ADRs and the #6 contract defaults.
+- Dashboard follow-ups from the #17–#19 review: full pagination
+  beyond the current caps (fleet list 1000, firing badge 200;
+  incidents/timeline caps are now surfaced but not paged), a QR
+  scanner consumer for the enrollment payload (with Android, #15),
+  and an interactive browser re-check (no automation driver was
+  available in the review session).
 
 ## Blockers
 
