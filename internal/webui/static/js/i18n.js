@@ -295,6 +295,7 @@ const DICT = {
     "common.delete": "Delete",
     "common.edit": "Edit",
     "common.copy": "Copy",
+    "common.copy_failed": "Copy failed — select the text manually.",
     "common.loading": "Loading…",
     "common.unknown_error": "Request failed"
   },
@@ -593,6 +594,7 @@ const DICT = {
     "common.delete": "Excluir",
     "common.edit": "Editar",
     "common.copy": "Copiar",
+    "common.copy_failed": "Falha ao copiar — selecione o texto manualmente.",
     "common.loading": "Carregando…",
     "common.unknown_error": "Falha na requisição"
   }

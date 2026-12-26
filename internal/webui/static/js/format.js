@@ -9,6 +9,29 @@ export function esc(value) {
     .replaceAll("'", "&#39;");
 }
 
+// Copies text, falling back to a temporary textarea on non-secure
+// origins (plain HTTP off-loopback) where navigator.clipboard is
+// undefined. Returns true on success.
+export async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (_) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (_) {}
+    ta.remove();
+    return ok;
+  }
+}
+
 export function formatClock(iso) {
   if (!iso) return "—";
   const d = new Date(iso);

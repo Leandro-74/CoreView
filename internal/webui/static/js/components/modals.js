@@ -1,5 +1,5 @@
 import { api } from "../api.js";
-import { esc, formatDurationSeconds } from "../format.js";
+import { copyText, esc, formatDurationSeconds } from "../format.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
 import { renderQrSvg } from "../qr.js";
@@ -495,17 +495,13 @@ export async function openEnrollDialog({ onDone } = {}) {
         });
 
         dlg.querySelector("#copy-enroll-code")?.addEventListener("click", async () => {
-          try {
-            await navigator.clipboard.writeText(data.code);
-            showToast(t("overview.copied"), "success");
-          } catch (_) {}
+          if (await copyText(data.code)) showToast(t("overview.copied"), "success");
+          else showToast(t("common.copy_failed"));
         });
 
         dlg.querySelector("#copy-enroll-cmd")?.addEventListener("click", async () => {
-          try {
-            await navigator.clipboard.writeText(activeOs === "linux" ? linuxCmd : winCmd);
-            showToast(t("overview.copied"), "success");
-          } catch (_) {}
+          if (await copyText(activeOs === "linux" ? linuxCmd : winCmd)) showToast(t("overview.copied"), "success");
+          else showToast(t("common.copy_failed"));
         });
 
         dlg.querySelector("#enroll-regen-btn")?.addEventListener("click", generate);

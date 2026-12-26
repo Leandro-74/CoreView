@@ -2,6 +2,7 @@ import { deriveNetworkRates, renderTimeSeriesChart } from "../charts.js";
 import { showToast } from "../components/toast.js";
 import {
   bannerClass,
+  copyText,
   esc,
   formatBytes,
   formatCause,
@@ -297,10 +298,8 @@ function renderDeviceDetail(container, { onNavigate }) {
   `;
 
   container.querySelector("#copy-fp-btn")?.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(dev.fingerprint);
-      showToast(t("overview.copied"), "success");
-    } catch (_) {}
+    if (await copyText(dev.fingerprint)) showToast(t("overview.copied"), "success");
+    else showToast(t("common.copy_failed"));
   });
   container.querySelector("#goto-metrics-btn")?.addEventListener("click", () => onNavigate("metrics"));
   container.querySelector("#goto-timeline-btn")?.addEventListener("click", () => onNavigate("timeline"));
