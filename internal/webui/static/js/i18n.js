@@ -138,6 +138,7 @@ const DICT = {
 
     "timeline.title": "Timeline",
     "timeline.sub": "Derived contact transitions and stored server events.",
+    "timeline.capped": "Showing the 1000 most recent events in this window.",
     "timeline.pick_device": "Choose a device to inspect its timeline",
     "timeline.filter_all": "All",
     "timeline.filter_contact": "Contact",
@@ -442,6 +443,7 @@ const DICT = {
 
     "timeline.title": "Linha do Tempo",
     "timeline.sub": "Transições de contato derivadas e eventos armazenados.",
+    "timeline.capped": "Mostrando os 1000 eventos mais recentes nesta janela.",
     "timeline.pick_device": "Escolha um dispositivo para ver a linha do tempo",
     "timeline.filter_all": "Todos",
     "timeline.filter_contact": "Contato",

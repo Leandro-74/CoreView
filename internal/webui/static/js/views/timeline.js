@@ -147,6 +147,7 @@ export function render(container) {
           `;
         }).join("")}
       </div>
+      ${(store.timeline || []).length >= 1000 ? `<p class="section-subtitle" style="margin-top:10px">${esc(t("timeline.capped"))}</p>` : ""}
     `}
   `;
 

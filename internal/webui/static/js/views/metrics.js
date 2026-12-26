@@ -85,7 +85,7 @@ export function render(container) {
         <div id="m-chart-load"></div>
         <div id="m-chart-bat"></div>
       </div>
-      <p class="section-subtitle tabular">${esc(t("metrics.samples", { count: reports.length }))}</p>
+      <p class="section-subtitle tabular">${esc(t("metrics.samples", { count: reports.length >= 2000 ? `${reports.length}+` : reports.length }))}</p>
     `}
   `;
 
@@ -104,39 +104,49 @@ export function render(container) {
 
   const pct = formatPercent;
 
+  // Reports exist but a core metric is absent in every sample: say
+  // "Not reported" instead of the generic no-samples empty chart.
+  const notReported = (points) => (points.length ? undefined : t("overview.not_reported"));
+
+  const cpuPoints = reports.filter((r) => typeof r.cpu_percent === "number").map((r) => ({ at: r.ingested_at, value: r.cpu_percent }));
   renderTimeSeriesChart(container.querySelector("#m-chart-cpu"), {
     title: t("overview.cpu"),
     yMin: 0,
     yMax: 100,
     formatValue: pct,
+    emptyText: notReported(cpuPoints),
     series: [{
       name: t("overview.cpu"),
       color: accent,
-      points: reports.filter((r) => typeof r.cpu_percent === "number").map((r) => ({ at: r.ingested_at, value: r.cpu_percent }))
+      points: cpuPoints
     }]
   });
 
+  const memPoints = reports.filter((r) => typeof r.memory_percent === "number").map((r) => ({ at: r.ingested_at, value: r.memory_percent }));
   renderTimeSeriesChart(container.querySelector("#m-chart-mem"), {
     title: t("overview.memory"),
     yMin: 0,
     yMax: 100,
     formatValue: pct,
+    emptyText: notReported(memPoints),
     series: [{
       name: t("overview.memory"),
       color: accent,
-      points: reports.filter((r) => typeof r.memory_percent === "number").map((r) => ({ at: r.ingested_at, value: r.memory_percent }))
+      points: memPoints
     }]
   });
 
+  const diskPoints = reports.filter((r) => typeof r.disk_percent === "number").map((r) => ({ at: r.ingested_at, value: r.disk_percent }));
   renderTimeSeriesChart(container.querySelector("#m-chart-disk"), {
     title: t("overview.disk"),
     yMin: 0,
     yMax: 100,
     formatValue: pct,
+    emptyText: notReported(diskPoints),
     series: [{
       name: t("overview.disk"),
       color: accent,
-      points: reports.filter((r) => typeof r.disk_percent === "number").map((r) => ({ at: r.ingested_at, value: r.disk_percent }))
+      points: diskPoints
     }]
   });
 
@@ -145,6 +155,7 @@ export function render(container) {
     title: t("overview.network"),
     yMin: 0,
     formatValue: formatRate,
+    emptyText: notReported([...net.rxPoints, ...net.txPoints]),
     series: [
       { name: t("metrics.rx"), color: accent, points: net.rxPoints },
       { name: t("metrics.tx"), color: secondary, points: net.txPoints }
