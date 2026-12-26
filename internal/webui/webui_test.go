@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -93,5 +94,26 @@ func TestHandlerCSPOnMethodNotAllowedAndStyle(t *testing.T) {
 	}
 	if strings.Contains(csp, "style-src 'self' 'unsafe-inline'") {
 		t.Fatalf("CSP style-src still allows injected style elements: %q", csp)
+	}
+}
+
+// The QR encoder once wrote format bits LSB-first and skipped
+// alignment patterns centered on timing lines, producing codes no
+// scanner could read. Pin the two corrected constructs; the encoder
+// output itself was verified decodable with zbarimg.
+func TestQREncoderFormatAndAlignment(t *testing.T) {
+	raw, err := fs.ReadFile(staticFS, "static/js/qr.js")
+	if err != nil {
+		t.Fatalf("read qr.js: %v", err)
+	}
+	src := string(raw)
+	if !strings.Contains(src, "(bits >> (14 - i)) & 1") {
+		t.Fatal("qr.js format bits must be written MSB-first (14 - i)")
+	}
+	if strings.Contains(src, "if (fn[r0][c0]) continue") {
+		t.Fatal("qr.js must not skip alignment patterns centered on timing lines")
+	}
+	if !strings.Contains(src, "lastCenter") {
+		t.Fatal("qr.js alignment skip must be limited to finder corners")
 	}
 }

@@ -158,11 +158,16 @@ function buildMatrix(ver, spec, codewords) {
   // Dark module
   setFn(4 * ver + 9, 8, 1);
 
-  // Alignment patterns
+  // Alignment patterns (skip only the three corner patterns that
+  // would overlap the finder patterns; patterns centered on timing
+  // lines are still drawn)
   const centers = spec.align;
+  const lastCenter = centers[centers.length - 1];
   for (const r0 of centers) {
     for (const c0 of centers) {
-      if (fn[r0][c0]) continue;
+      if ((r0 === centers[0] && c0 === centers[0]) ||
+          (r0 === centers[0] && c0 === lastCenter) ||
+          (r0 === lastCenter && c0 === centers[0])) continue;
       for (let dr = -2; dr <= 2; dr++) {
         for (let dc = -2; dc <= 2; dc++) {
           const on = Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0);
@@ -238,7 +243,7 @@ function buildMatrix(ver, spec, codewords) {
     const coords1 = [[8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 7], [8, 8], [7, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8]];
     const coords2 = [[n - 1, 8], [n - 2, 8], [n - 3, 8], [n - 4, 8], [n - 5, 8], [n - 6, 8], [n - 7, 8], [8, n - 8], [8, n - 7], [8, n - 6], [8, n - 5], [8, n - 4], [8, n - 3], [8, n - 2], [8, n - 1]];
     for (let i = 0; i < 15; i++) {
-      const bit = (bits >> i) & 1;
+      const bit = (bits >> (14 - i)) & 1;
       m[coords1[i][0]][coords1[i][1]] = bit;
       m[coords2[i][0]][coords2[i][1]] = bit;
     }
