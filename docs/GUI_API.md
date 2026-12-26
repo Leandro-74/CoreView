@@ -20,18 +20,31 @@ must send the header explicitly.
   password `8..256` runes containing uppercase, lowercase, digit, and
   special character. Returns `201 {"username": "..."}` or `409` if
   already configured.
-- `POST /api/v1/auth/login` — authenticates an existing account and sets
-  `coreview_session`. Body: `{"username": "...", "password": "..."}`.
-  Returns `200 {"username": "...", "via": "session"}` or generic `401`
-  / `429` when throttled.
-- `POST /api/v1/auth/logout` — deletes the server-side session and
-  clears the cookie. Returns `200 {"ok": true}`.
+- `POST /api/v1/auth/login` — authenticates an existing account. Body:
+  `{"username": "...", "password": "...", "scope": "admin" | "viewer"}`
+  (`scope` is optional and defaults to `"admin"`).
+  - `"admin"` (browser): sets the `HttpOnly; SameSite=Lax`
+    `coreview_session` cookie (7-day absolute, 24-hour idle) and returns
+    `200 {"username": "...", "via": "session", "scope": "admin"}`.
+  - `"viewer"` (client apps): sets no cookie, persists a read-only
+    session (30-day absolute, 7-day idle), and returns
+    `200 {"username": "...", "via": "session", "scope": "viewer",
+    "token": "...", "expires_at": "..."}` for use as
+    `Authorization: Bearer <token>`.
+  Returns generic `401` on bad credentials, `400` on invalid scope, or
+  `429` when throttled.
+- `POST /api/v1/auth/logout` — deletes the server-side session (either
+  via `coreview_session` cookie with `X-CoreView-Request: 1`, or via a
+  viewer `Authorization: Bearer` token) and clears the cookie when set.
+  Returns `200 {"ok": true}`.
 - `GET /api/v1/auth/me` — returns `200 {"username": "...", "via":
-  "session" | "bearer"}` or `401`.
-- `POST /api/v1/auth/password` — rotates the password for a
-  session-authenticated user and rotates sessions. Body:
+  "session" | "bearer", "scope": "admin" | "viewer"}` or `401`.
+- `POST /api/v1/auth/password` — rotates the password for an
+  admin session-authenticated user and rotates sessions (including
+  revoking active viewer sessions). Body:
   `{"current_password": "...", "new_password": "..."}`. The new
   password follows the same `8..256` rune complexity policy as setup.
+  Viewer sessions receive `403`.
 
 ### CSRF & Rate-Limit Rules
 
@@ -41,7 +54,13 @@ must send the header explicitly.
   session-authenticated auth mutations (`POST /auth/logout`,
   `POST /auth/password`); the pre-auth endpoints (`setup`, `login`)
   hold no ambient credential yet and are exempt server-side, but the
-  dashboard sends the header on every call regardless.
+  dashboard sends the header on every call regardless. Viewer bearer
+  sessions (`scope: "viewer"`) may `GET`/`HEAD` the read-only
+  monitoring routes (`/api/v1/devices*`, `GET /api/v1/incidents*`,
+  `GET /api/v1/viewer/config`, `GET /api/v1/auth/me`) and revoke
+  themselves via `POST /api/v1/auth/logout`, and receive `403` on all
+  admin settings, enrollments, device revocation, alert rule, incident
+  mutation, notification channel, and password-change endpoints.
 - The session cookie is `HttpOnly; SameSite=Lax`; its `Secure` flag
   requires TLS, a trusted `X-Forwarded-Proto: https`, or
   `COREVIEW_COOKIE_SECURE=1`. Behind a TLS-terminating proxy set
@@ -103,6 +122,9 @@ evidence are three separate axes:
   another device if the dashboard origin itself is.
 - `POST /api/v1/admin/devices/{id}/revoke` — immediately revokes a
   device (`retired` state). Returns `200 {"revoked": true}`.
+- `GET /api/v1/viewer/config` — read-only polling configuration
+  for client apps (`{"report_interval_seconds": <1..3600>}`),
+  accessible to `viewer` and `admin` sessions.
 - `GET /api/v1/admin/settings` — returns
   `{"report_interval_seconds": <1..3600>}`.
 - `PUT /api/v1/admin/settings` — updates `report_interval_seconds`

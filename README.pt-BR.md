@@ -163,8 +163,9 @@ export COREVIEW_DEADMAN_INTERVAL_MINUTES=60
 Contas de navegador são separadas das credenciais dos agentes e do token bearer de administrador (que continua credencial de API/scripts):
 
 - Somente na primeira execução: `POST /api/v1/auth/setup` com `{"username":"...","password":"..."}` (senha de 8–256 caracteres com maiúscula, minúscula, dígito e caractere especial) cria a primeira conta e um cookie de sessão; chamadas seguintes recebem `409`.
-- `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` e `POST /api/v1/auth/password` (confere a senha atual e rotaciona as demais sessões).
-- Sessões ficam no servidor (somente hashes dos tokens), com expiração absoluta de 7 dias / inatividade de 24 horas, cookies `HttpOnly` + `SameSite=Lax`; `Secure` sob TLS, com `COREVIEW_COOKIE_SECURE=1` ou via `X-Forwarded-Proto` quando `COREVIEW_TRUST_FORWARDED_PROTO=1` atrás do seu próprio proxy.
+- `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` e `POST /api/v1/auth/password` (confere a senha atual e rotaciona as demais sessões, inclusive tokens viewer de aplicativos).
+- Aplicativos clientes podem solicitar uma sessão somente-leitura `viewer` (`"scope": "viewer"` em `POST /api/v1/auth/login`), recebendo um token bearer opaco (30 dias absoluto / 7 dias de inatividade) para ler dispositivos, relatórios, linha do tempo, incidentes e `GET /api/v1/viewer/config`, recebendo `403` em todas as rotas administrativas e de mutação.
+- Sessões de navegador ficam no servidor (somente hashes dos tokens), com expiração absoluta de 7 dias / inatividade de 24 horas, cookies `HttpOnly` + `SameSite=Lax`; `Secure` sob TLS, com `COREVIEW_COOKIE_SECURE=1` ou via `X-Forwarded-Proto` quando `COREVIEW_TRUST_FORWARDED_PROTO=1` atrás do seu próprio proxy.
 - Mutações pelo navegador devem enviar o cabeçalho `X-CoreView-Request: 1` (defesa CSRF); pedidos com token bearer são isentos.
 - Login tem limite por IP e por conta, com erros genéricos. Enrollment/ingest dos agentes (Ed25519) não muda.
 

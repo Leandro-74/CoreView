@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   delayed-start Windows Service managed by the SCM (logs to
   `agent.log` in the data directory); install and uninstall are
   idempotent (#9).
+- Server-enforced read-only `viewer` session scope (`"scope": "viewer"`
+  on `POST /api/v1/auth/login` returning an opaque bearer token with
+  30-day absolute / 7-day idle TTL) plus `GET /api/v1/viewer/config`,
+  granting read access to monitoring routes while enforcing `403` on
+  all administrative and mutation endpoints (#28).
 
 ### Fixed
 
