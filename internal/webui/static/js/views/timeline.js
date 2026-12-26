@@ -118,7 +118,15 @@ export function render(container) {
     ` : `
       <div class="adw-group">
         ${events.map((ev) => {
-          const dataEntries = Object.entries(ev.data || {});
+          // Retrospective gap causes arrive as segment_* data on
+          // contact_recovered (docs/CONTRACT.md); present them as a
+          // formatted cause pill instead of raw key=value pills.
+          const segCause = ev.data?.segment_cause;
+          const segConfidence = ev.data?.segment_confidence;
+          const pillCause = ev.cause || segCause;
+          const pillConfidence = ev.confidence || segConfidence;
+          const dataEntries = Object.entries(ev.data || {})
+            .filter(([k]) => k !== "segment_cause" && k !== "segment_confidence");
           const evTitle = t(`timeline.ev.${ev.type}`);
           return `
             <div class="timeline-item">
@@ -128,9 +136,9 @@ export function render(container) {
                   <span class="timeline-title">${esc(evTitle === `timeline.ev.${ev.type}` ? ev.type : evTitle)}</span>
                   <span class="timeline-time tabular" title="${esc(formatDateTime(ev.at))}">${esc(formatDateTime(ev.at))} · ${esc(formatRelative(ev.at))}</span>
                 </div>
-                ${(ev.cause || dataEntries.length > 0) ? `
+                ${(pillCause || dataEntries.length > 0) ? `
                   <div class="timeline-meta">
-                    ${ev.cause ? `<span class="pill">${esc(formatCause(ev.cause, ev.confidence))}</span>` : ""}
+                    ${pillCause ? `<span class="pill">${esc(formatCause(pillCause, pillConfidence))}</span>` : ""}
                     ${dataEntries.map(([k, v]) => `<span class="pill mono">${esc(k)}=${esc(String(v))}</span>`).join("")}
                   </div>
                 ` : ""}
