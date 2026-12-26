@@ -291,6 +291,10 @@ export function openRuleDialog({ rule, devices, onDone }) {
             <label class="field-label" for="rule-repeat">${esc(t("rules.field.repeat"))}</label>
             <input class="input tabular" id="rule-repeat" name="repeat_interval_seconds" type="number" inputmode="numeric" min="1" step="1" value="${esc(initial.repeat_interval_seconds || 14400)}">
           </div>
+          <div class="field">
+            <label class="field-label" for="rule-keep-firing">${esc(t("rules.field.keep_firing"))}</label>
+            <input class="input tabular" id="rule-keep-firing" name="keep_firing_for_seconds" type="number" inputmode="numeric" min="0" step="1" value="${esc(initial.keep_firing_for_seconds || 0)}">
+          </div>
         </div>
 
         <div class="adw-row" style="padding:10px 12px;border:1px solid var(--border-subtle);border-radius:var(--radius-sm)">
@@ -338,7 +342,7 @@ export function openRuleDialog({ rule, devices, onDone }) {
         severity: dlg.querySelector("#rule-severity").value,
         for_seconds: Number(dlg.querySelector("#rule-for").value) || 0,
         hysteresis: type === "metric_threshold" ? (Number(dlg.querySelector("#rule-hysteresis").value) || 0) : 0,
-        keep_firing_for_seconds: initial.keep_firing_for_seconds || 0,
+        keep_firing_for_seconds: Number(dlg.querySelector("#rule-keep-firing")?.value) || 0,
         repeat_interval_seconds: Math.max(1, Number(dlg.querySelector("#rule-repeat").value) || 14400),
         enabled: enabledSw.getAttribute("aria-checked") === "true"
       };
@@ -360,7 +364,9 @@ export function openRuleDialog({ rule, devices, onDone }) {
         onDone?.();
       } catch (err) {
         errEl.textContent = err.message || t("common.unknown_error");
+      } finally {
         saveBtn.disabled = false;
+        saveBtn.textContent = t("common.save");
       }
     });
   });
