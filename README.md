@@ -128,7 +128,7 @@ export COREVIEW_DEADMAN_INTERVAL_MINUTES=60
 
 Browser accounts are separate from agent credentials and from the bearer admin token (which remains the API/scripts credential):
 
-- First run only: `POST /api/v1/auth/setup` with `{"username":"...","password":"..."}` (password minimum 15 characters) creates the first account and a session cookie; later calls get `409`.
+- First run only: `POST /api/v1/auth/setup` with `{"username":"...","password":"..."}` (password of 8–256 runes with uppercase, lowercase, digit, and special character) creates the first account and a session cookie; later calls get `409`.
 - `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`, and `POST /api/v1/auth/password` (verifies the current password and rotates all other sessions).
 - Sessions are server-side (only token hashes stored), 7-day absolute / 24-hour idle expiry, `HttpOnly` + `SameSite=Lax` cookies; `Secure` is set under TLS, with `COREVIEW_COOKIE_SECURE=1`, or from `X-Forwarded-Proto` when `COREVIEW_TRUST_FORWARDED_PROTO=1` behind your own proxy.
 - Browser mutations must send the `X-CoreView-Request: 1` header (CSRF defense); bearer-token requests are exempt.

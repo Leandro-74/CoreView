@@ -4,6 +4,11 @@ Reference of the HTTP API endpoints consumed by the embedded web
 dashboard (`internal/webui/`, issue #4). The GUI is a pure API consumer
 and must never depend on server internals.
 
+All endpoints that accept a body require
+`Content-Type: application/json` carrying a single JSON object with
+no trailing data; violations return `400`. API clients and scripts
+must send the header explicitly.
+
 ## Authentication & Sessions (#13)
 
 - `GET /api/v1/auth/status` — returns `{"setup_required": bool}` (true
@@ -25,7 +30,8 @@ and must never depend on server internals.
   "session" | "bearer"}` or `401`.
 - `POST /api/v1/auth/password` — rotates the password for a
   session-authenticated user and rotates sessions. Body:
-  `{"current_password": "...", "new_password": "..."}`.
+  `{"current_password": "...", "new_password": "..."}`. The new
+  password follows the same `8..256` rune complexity policy as setup.
 
 ### CSRF & Rate-Limit Rules
 

@@ -128,7 +128,7 @@ export COREVIEW_DEADMAN_INTERVAL_MINUTES=60
 
 Contas de navegador são separadas das credenciais dos agentes e do token bearer de administrador (que continua credencial de API/scripts):
 
-- Somente na primeira execução: `POST /api/v1/auth/setup` com `{"username":"...","password":"..."}` (senha mínima de 15 caracteres) cria a primeira conta e um cookie de sessão; chamadas seguintes recebem `409`.
+- Somente na primeira execução: `POST /api/v1/auth/setup` com `{"username":"...","password":"..."}` (senha de 8–256 caracteres com maiúscula, minúscula, dígito e caractere especial) cria a primeira conta e um cookie de sessão; chamadas seguintes recebem `409`.
 - `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` e `POST /api/v1/auth/password` (confere a senha atual e rotaciona as demais sessões).
 - Sessões ficam no servidor (somente hashes dos tokens), com expiração absoluta de 7 dias / inatividade de 24 horas, cookies `HttpOnly` + `SameSite=Lax`; `Secure` sob TLS, com `COREVIEW_COOKIE_SECURE=1` ou via `X-Forwarded-Proto` quando `COREVIEW_TRUST_FORWARDED_PROTO=1` atrás do seu próprio proxy.
 - Mutações pelo navegador devem enviar o cabeçalho `X-CoreView-Request: 1` (defesa CSRF); pedidos com token bearer são isentos.
