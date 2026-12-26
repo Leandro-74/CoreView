@@ -12,6 +12,7 @@ import {
   formatPercent,
   formatRate,
   formatRelative,
+  formatSeverity,
   statusPillClass
 } from "../format.js";
 import { safeT, t } from "../i18n.js";
@@ -122,7 +123,7 @@ function renderFleet(container, { onNavigate, onAddDevice }) {
               <div class="adw-row">
                 <div class="adw-row-main">
                   <div class="adw-row-title">
-                    <span class="pill pill-${esc(inc.severity)}">${esc(inc.severity)}</span>
+                    <span class="pill pill-${esc(inc.severity)}">${esc(formatSeverity(inc.severity))}</span>
                     <span>${esc(inc.rule_name)}</span>
                     ${dev ? `<span class="section-subtitle">${esc(dev.name)}</span>` : ""}
                   </div>

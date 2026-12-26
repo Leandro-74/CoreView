@@ -62,7 +62,7 @@ export function render(container) {
         <p class="page-subtitle">${esc(t("metrics.sub"))}</p>
       </div>
       <div class="page-actions">
-        <div class="segmented" role="group" aria-label="Time range">
+        <div class="segmented" role="group" aria-label="${esc(t("metrics.range_label"))}">
           ${WINDOWS.map((w) => `
             <button type="button" class="segmented-btn ${win === w ? "is-active" : ""}" data-win="${w}">${w}</button>
           `).join("")}

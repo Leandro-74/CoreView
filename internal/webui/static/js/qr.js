@@ -293,7 +293,7 @@ function buildMatrix(ver, spec, codewords) {
   return bestGrid;
 }
 
-export function renderQrSvg(text, px = 176) {
+export function renderQrSvg(text, px = 176, label = "Enrollment QR code") {
   const bytes = new TextEncoder().encode(text);
   const { ver, spec, codewords } = encodeCodewords(bytes);
   const matrix = buildMatrix(ver, spec, codewords);
@@ -308,5 +308,6 @@ export function renderQrSvg(text, px = 176) {
       }
     }
   }
-  return `<svg width="${px}" height="${px}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges" role="img" aria-label="Enrollment QR code"><rect width="${total}" height="${total}" fill="#f4f4f4"/><path d="${paths.join("")}" fill="#1c1c1c"/></svg>`;
+  const safeLabel = String(label).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return `<svg width="${px}" height="${px}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges" role="img" aria-label="${safeLabel}"><rect width="${total}" height="${total}" fill="#f4f4f4"/><path d="${paths.join("")}" fill="#1c1c1c"/></svg>`;
 }

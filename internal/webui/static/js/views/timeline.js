@@ -92,14 +92,14 @@ export function render(container) {
         <p class="page-subtitle">${esc(t("timeline.sub"))}</p>
       </div>
       <div class="page-actions">
-        <div class="segmented" role="group" aria-label="Window">
+        <div class="segmented" role="group" aria-label="${esc(t("timeline.window_label"))}">
           ${WINDOWS.map((w) => `
             <button type="button" class="segmented-btn ${store.timelineWindow === w ? "is-active" : ""}" data-tl-win="${w}">
               ${esc(w === "all" ? t("timeline.filter_all") : w)}
             </button>
           `).join("")}
         </div>
-        <div class="segmented" role="group" aria-label="Category">
+        <div class="segmented" role="group" aria-label="${esc(t("timeline.category_label"))}">
           ${CATEGORIES.map((c) => `
             <button type="button" class="segmented-btn ${store.timelineCategory === c ? "is-active" : ""}" data-tl-cat="${c}">
               ${esc(t(`timeline.filter_${c}`))}

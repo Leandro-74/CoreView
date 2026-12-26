@@ -1,8 +1,8 @@
 import { api } from "../api.js";
 import { openConfirmDialog, openRuleDialog } from "../components/modals.js";
 import { showToast } from "../components/toast.js";
-import { esc } from "../format.js";
-import { t } from "../i18n.js";
+import { esc, formatSeverity } from "../format.js";
+import { safeT, t } from "../i18n.js";
 import { icon } from "../icons.js";
 import { refreshData, store } from "../state.js";
 
@@ -14,7 +14,7 @@ function describeRule(r, devMap) {
     return `${t("rules.type.heartbeat_loss")} · ${scope}`;
   }
   const op = OP_SYMBOLS[r.operator] || r.operator;
-  return `${r.metric} ${op} ${r.threshold} · ${scope} · for ${r.for_seconds}s`;
+  return `${safeT(`rules.metric.${r.metric}`, r.metric)} ${op} ${r.threshold} · ${scope} · ${t("rules.for_duration", { sec: r.for_seconds })}`;
 }
 
 function toRulePayload(rule, overrides = {}) {
@@ -71,7 +71,7 @@ export function render(container) {
             <div class="adw-row-main">
               <div class="adw-row-title">
                 <span translate="no">${esc(r.name)}</span>
-                <span class="pill pill-${esc(r.severity)}">${esc(r.severity)}</span>
+                <span class="pill pill-${esc(r.severity)}">${esc(formatSeverity(r.severity))}</span>
               </div>
               <div class="adw-row-desc tabular" translate="no">${esc(describeRule(r, devMap))}</div>
             </div>

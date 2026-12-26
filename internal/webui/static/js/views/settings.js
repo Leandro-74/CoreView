@@ -530,7 +530,7 @@ export function render(container, ctx) {
     </div>
 
     <div class="settings-layout">
-      <nav class="settings-nav" aria-label="Settings sections">
+      <nav class="settings-nav" aria-label="${esc(t("settings.sections_label"))}">
         ${TABS.map((item) => {
           const active = tab === item.id;
           return `

@@ -178,12 +178,12 @@ export function openIncidentWindowDialog({ mode, incident, onDone }) {
 }
 
 const METRICS = [
-  { value: "cpu_percent", label: "CPU %" },
-  { value: "memory_percent", label: "Memory %" },
-  { value: "disk_percent", label: "Disk %" },
-  { value: "disk_used_bytes", label: "Disk used (bytes)" },
-  { value: "battery_percent", label: "Battery %" },
-  { value: "load_avg_1", label: "Load avg (1m)" }
+  { value: "cpu_percent", labelKey: "rules.metric.cpu_percent" },
+  { value: "memory_percent", labelKey: "rules.metric.memory_percent" },
+  { value: "disk_percent", labelKey: "rules.metric.disk_percent" },
+  { value: "disk_used_bytes", labelKey: "rules.metric.disk_used_bytes" },
+  { value: "battery_percent", labelKey: "rules.metric.battery_percent" },
+  { value: "load_avg_1", labelKey: "rules.metric.load_avg_1" }
 ];
 
 const OPERATORS = [
@@ -233,9 +233,9 @@ export function openRuleDialog({ rule, devices, onDone }) {
           <div class="field">
             <label class="field-label" for="rule-severity">${esc(t("rules.field.severity"))}</label>
             <select class="select" id="rule-severity" name="severity">
-              <option value="info" ${initial.severity === "info" ? "selected" : ""}>info</option>
-              <option value="warning" ${initial.severity === "warning" ? "selected" : ""}>warning</option>
-              <option value="critical" ${initial.severity === "critical" ? "selected" : ""}>critical</option>
+              <option value="info" ${initial.severity === "info" ? "selected" : ""}>${esc(t("severity.info"))}</option>
+              <option value="warning" ${initial.severity === "warning" ? "selected" : ""}>${esc(t("severity.warning"))}</option>
+              <option value="critical" ${initial.severity === "critical" ? "selected" : ""}>${esc(t("severity.critical"))}</option>
             </select>
           </div>
         </div>
@@ -255,7 +255,7 @@ export function openRuleDialog({ rule, devices, onDone }) {
             <div class="field">
               <label class="field-label" for="rule-metric">${esc(t("rules.field.metric"))}</label>
               <select class="select" id="rule-metric" name="metric">
-                ${METRICS.map((m) => `<option value="${m.value}" ${(initial.metric || "cpu_percent") === m.value ? "selected" : ""}>${esc(m.label)}</option>`).join("")}
+                ${METRICS.map((m) => `<option value="${m.value}" ${(initial.metric || "cpu_percent") === m.value ? "selected" : ""}>${esc(t(m.labelKey))}</option>`).join("")}
               </select>
             </div>
             <div class="field">
@@ -413,7 +413,7 @@ export async function openEnrollDialog({ onDone } = {}) {
       const qrPayload = JSON.stringify({ server: origin, code: data.code });
       let qrSvg = "";
       try {
-        qrSvg = renderQrSvg(qrPayload, 172);
+        qrSvg = renderQrSvg(qrPayload, 172, t("enroll.qr_label"));
       } catch (_) {
         qrSvg = "";
       }

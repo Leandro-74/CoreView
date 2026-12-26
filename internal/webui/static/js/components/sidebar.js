@@ -210,7 +210,7 @@ export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) 
   root.innerHTML = `
     <div class="workspace" id="workspace-shell">
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
-      <aside class="sidebar" aria-label="Primary navigation">
+      <aside class="sidebar" aria-label="${esc(t("nav.primary_label"))}">
         <div class="sidebar-head">
           <a href="${esc(routeHref("overview"))}" class="brand-lockup" id="brand-link" style="text-decoration:none" translate="no">
             <span class="brand-mark brand-mark-sm">${icon("brand")}</span>
@@ -233,7 +233,7 @@ export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) 
           </div>
         </div>
 
-        <nav class="sidebar-nav" id="sidebar-nav" aria-label="Main sections">
+        <nav class="sidebar-nav" id="sidebar-nav" aria-label="${esc(t("nav.main_sections"))}">
           ${navItems.map((item) => {
             const active = store.route === item.id;
             return `
