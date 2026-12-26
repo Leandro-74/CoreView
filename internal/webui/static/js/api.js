@@ -69,7 +69,9 @@ export const api = {
   setup: (username, password) => request("POST", "/api/v1/auth/setup", { username, password }, { ignoreUnauthorized: true }),
   login: (username, password) => request("POST", "/api/v1/auth/login", { username, password }, { ignoreUnauthorized: true }),
   logout: () => request("POST", "/api/v1/auth/logout", undefined, { ignoreUnauthorized: true }),
-  changePassword: (current_password, new_password) => request("POST", "/api/v1/auth/password", { current_password, new_password }),
+  // ignoreUnauthorized: a wrong current password also returns 401, and
+  // must surface as an inline form error, not a global logout bounce.
+  changePassword: (current_password, new_password) => request("POST", "/api/v1/auth/password", { current_password, new_password }, { ignoreUnauthorized: true }),
 
   listDevices: (state) => request("GET", `/api/v1/devices${query({ state })}`),
   getDevice: (id) => request("GET", `/api/v1/devices/${encodeURIComponent(id)}`),
