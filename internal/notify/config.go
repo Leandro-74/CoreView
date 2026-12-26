@@ -61,11 +61,14 @@ func LoadRegistry(getenv func(string) string) (*Registry, error) {
 		})
 	}
 
-	if url := getenv("COREVIEW_WEBHOOK_URL"); url != "" {
+	whURL := getenv("COREVIEW_WEBHOOK_URL")
+	whSecret := getenv("COREVIEW_WEBHOOK_SECRET")
+	whPrivate := getenv("COREVIEW_WEBHOOK_ALLOW_PRIVATE")
+	if whURL != "" || whSecret != "" || whPrivate != "" {
 		channels = append(channels, &Webhook{
-			URL:          url,
-			Secret:       getenv("COREVIEW_WEBHOOK_SECRET"),
-			AllowPrivate: getenv("COREVIEW_WEBHOOK_ALLOW_PRIVATE") == "1",
+			URL:          whURL,
+			Secret:       whSecret,
+			AllowPrivate: whPrivate == "1",
 		})
 	}
 

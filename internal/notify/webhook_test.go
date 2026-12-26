@@ -98,3 +98,47 @@ func TestWebhookPayloadIncludesHTML(t *testing.T) {
 		t.Fatalf("payload = %+v", decoded)
 	}
 }
+
+func TestWebhookBlocksCGNATRedirectsAndRedactsURL(t *testing.T) {
+	cgnat := &Webhook{URL: "http://100.64.1.2/hook", Secret: "s"}
+	if err := cgnat.Validate(); err == nil {
+		t.Fatal("CGNAT 100.64.0.0/10 target validated")
+	}
+	dnsCGNAT := &Webhook{
+		URL: "https://tail.example/hook", Secret: "s",
+		Resolver: fakeResolver{ip: net.ParseIP("100.100.100.200")},
+	}
+	if err := dnsCGNAT.Send(context.Background(), Message{ID: "x", Title: "t"}); err == nil ||
+		!strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("CGNAT DNS send err = %v, want blocked", err)
+	}
+
+	targetHit := false
+	privateTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHit = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer privateTarget.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, privateTarget.URL, http.StatusTemporaryRedirect)
+	}))
+	defer redirector.Close()
+
+	wh := &Webhook{URL: redirector.URL, Secret: "s3cr3t", AllowPrivate: true}
+	if err := wh.Send(context.Background(), Message{ID: "r1", Title: "t"}); err == nil {
+		t.Fatal("redirect response accepted")
+	}
+	if targetHit {
+		t.Fatal("webhook client followed HTTP redirect")
+	}
+
+	dead := &Webhook{URL: "http://127.0.0.1:1/hooks/SECRET_PATH_TOKEN", Secret: "s", AllowPrivate: true}
+	err := dead.Send(context.Background(), Message{ID: "d1", Title: "t"})
+	if err == nil {
+		t.Fatal("expected dial error")
+	}
+	if strings.Contains(err.Error(), "SECRET_PATH_TOKEN") {
+		t.Fatalf("webhook error leaked secret URL: %v", err)
+	}
+}

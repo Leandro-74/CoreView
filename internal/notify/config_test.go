@@ -58,4 +58,9 @@ func TestLoadRegistryRejectsPartialConfig(t *testing.T) {
 	})); err == nil {
 		t.Fatal("webhook without secret accepted")
 	}
+	if _, err := LoadRegistry(envFrom(map[string]string{
+		"COREVIEW_WEBHOOK_SECRET": "s3cr3t",
+	})); err == nil {
+		t.Fatal("webhook secret without url accepted")
+	}
 }

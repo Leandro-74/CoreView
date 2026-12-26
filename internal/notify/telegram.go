@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -16,6 +17,23 @@ import (
 const telegramMaxRunes = 4096
 
 const defaultTelegramBaseURL = "https://api.telegram.org"
+
+var noRedirectClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
+func redactURLError(channel string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("%s %s failed: %w", channel, ue.Op, ue.Err)
+	}
+	return err
+}
 
 // Telegram sends notifications via the Bot API sendMessage method.
 type Telegram struct {
@@ -71,29 +89,29 @@ func (t *Telegram) sendText(ctx context.Context, text string) error {
 	if base == "" {
 		base = defaultTelegramBaseURL
 	}
-	url := strings.TrimRight(base, "/") + "/bot" + t.BotToken + "/sendMessage"
+	endpoint := strings.TrimRight(base, "/") + "/bot" + t.BotToken + "/sendMessage"
 	client := t.HTTPClient
 	if client == nil {
-		client = http.DefaultClient
+		client = noRedirectClient
 	}
 	for _, chunk := range chunkText(text, telegramMaxRunes) {
 		payload, err := json.Marshal(telegramRequest{ChatID: t.ChatID, Text: chunk})
 		if err != nil {
 			return err
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 		if err != nil {
-			return err
+			return redactURLError("telegram", err)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {
-			return err
+			return redactURLError("telegram", err)
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 		resp.Body.Close()
 		var apiErr telegramErrorResponse
-		_ = json.Unmarshal(body, &apiErr)
+		decodeErr := json.Unmarshal(body, &apiErr)
 		if resp.StatusCode == http.StatusTooManyRequests || apiErr.Parameters.RetryAfter > 0 {
 			retryAfter := time.Duration(apiErr.Parameters.RetryAfter) * time.Second
 			desc := apiErr.Description
@@ -102,10 +120,14 @@ func (t *Telegram) sendText(ctx context.Context, text string) error {
 			}
 			return &RateLimitedError{RetryAfter: retryAfter, Err: errors.New(desc)}
 		}
-		if resp.StatusCode != http.StatusOK || (len(body) > 0 && !apiErr.OK && apiErr.ErrorCode != 0) {
+		if resp.StatusCode != http.StatusOK || decodeErr != nil || !apiErr.OK {
 			desc := apiErr.Description
 			if desc == "" {
-				desc = fmt.Sprintf("telegram HTTP %d", resp.StatusCode)
+				if resp.StatusCode != http.StatusOK {
+					desc = fmt.Sprintf("telegram HTTP %d", resp.StatusCode)
+				} else {
+					desc = "telegram invalid response"
+				}
 			}
 			return errors.New(desc)
 		}

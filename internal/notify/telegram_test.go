@@ -87,3 +87,25 @@ func TestChunkTextBoundaries(t *testing.T) {
 		t.Fatalf("short chunks = %v", got)
 	}
 }
+
+func TestTelegramRedactsTokenAndRejectsNonJSON200(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, `<html>proxy page</html>`)
+	}))
+	defer ts.Close()
+
+	tg := &Telegram{BotToken: "123456:SUPERSECRET_BOT_TOKEN", ChatID: "123", BaseURL: ts.URL}
+	if err := tg.Send(context.Background(), Message{Title: "T"}); err == nil {
+		t.Fatal("non-JSON HTTP 200 accepted as Telegram success")
+	}
+
+	dead := &Telegram{BotToken: "123456:SUPERSECRET_BOT_TOKEN", ChatID: "123", BaseURL: "http://127.0.0.1:1"}
+	err := dead.Send(context.Background(), Message{Title: "T"})
+	if err == nil {
+		t.Fatal("expected dial error")
+	}
+	if strings.Contains(err.Error(), "SUPERSECRET_BOT_TOKEN") {
+		t.Fatalf("telegram error leaked bot token: %v", err)
+	}
+}
