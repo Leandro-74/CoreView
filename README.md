@@ -51,21 +51,25 @@ Still planned:
 
 ### From a release archive or VPS installer (recommended on Linux)
 
-On a Linux VPS, run the automated systemd installer from the
+On a Linux VPS, run the interactive CLI installer from the
 [latest release](https://github.com/Leandro-74/CoreView/releases) after
-verifying its checksum in `SHA256SUMS` (it downloads the matching
-`amd64`/`arm64` archive, verifies SHA-256, generates
-`COREVIEW_ADMIN_TOKEN` into `/etc/coreview/server.env`, installs
-`coreview` + `coreview-agent`, and enables `coreview.service`; re-running
-it backs up SQLite and upgrades safely):
+verifying its checksum in `SHA256SUMS`. It guides access setup (Public
+IP + automatic HTTPS via Caddy/`sslip.io`, custom domain, Tailscale
+Serve, existing reverse proxy, loopback, or direct HTTP), optional UFW
+rules, and automatic VPS agent enrollment (`device_class=server`);
+re-running it backs up SQLite and upgrades safely:
 
 ```bash
 curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/install-vps.sh
 curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/SHA256SUMS
 grep 'install-vps.sh' SHA256SUMS | sha256sum -c -
 chmod +x install-vps.sh
-sudo ./install-vps.sh --behind-tls-proxy   # or --tailscale-serve
+sudo ./install-vps.sh
 ```
+
+For unattended runs, pass flags such as `--non-interactive`,
+`--caddy-sslip`, `--caddy-domain <host>`, `--tailscale-serve`,
+`--configure-firewall`, and `--enroll-self`.
 
 Or download the archive for your OS/architecture plus `SHA256SUMS`,
 verify, unpack, and run `./install-vps.sh` (or install manually):

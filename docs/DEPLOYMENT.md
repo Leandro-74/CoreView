@@ -44,31 +44,36 @@ with `-listen` (plaintext off-loopback requires TLS certificates or
 
 **Automated installer (`install-vps.sh`, recommended):**
 
-Run `install-vps.sh` directly from an extracted Linux release archive,
-or download and verify the standalone release asset on your VPS. The
-script creates the `coreview` system user, installs `coreview` and
-`coreview-agent` under `/usr/local/bin`, generates a random
-`COREVIEW_ADMIN_TOKEN` into `/etc/coreview/server.env` (`0600`) on first
-install (never printed), enables `coreview.service`, and handles upgrades
-safely by taking a SQLite backup first while preserving your existing
-`server.env`:
+Run `install-vps.sh` directly in a terminal for the interactive CLI
+wizard, or pass non-interactive flags for automation. It creates the
+`coreview` system user, installs `coreview` and `coreview-agent` under
+`/usr/local/bin`, generates a random `COREVIEW_ADMIN_TOKEN` into
+`/etc/coreview/server.env` (`0600`) on first install (never printed),
+optionally configures Caddy HTTPS (public IP via `<ip>.sslip.io` or
+custom domain) or `tailscale serve`, opens active UFW ports if
+requested, optionally enrolls the VPS agent (`device_class=server`),
+enables `coreview.service`, and backs up SQLite safely on upgrades:
 
 ```bash
-# Option A: standalone installer (downloads and SHA-256 verifies latest Linux release)
+# 1. Download and verify the installer from the latest release
 curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/install-vps.sh
 curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/SHA256SUMS
 grep 'install-vps.sh' SHA256SUMS | sha256sum -c -
 chmod +x install-vps.sh
-sudo ./install-vps.sh --behind-tls-proxy    # or --tailscale-serve
 
-# Option B: from an already extracted Linux archive
-sudo ./install-vps.sh --behind-tls-proxy
+# 2. Launch the interactive CLI wizard
+sudo ./install-vps.sh
+
+# Or run non-interactively, e.g. public IP HTTPS (Caddy + sslip.io) + UFW + self-enroll:
+sudo ./install-vps.sh --non-interactive --caddy-sslip --configure-firewall --enroll-self
 ```
 
-Re-running `sudo ./install-vps.sh` upgrades binaries and service unit
-idempotently while keeping `/etc/coreview/server.env` intact. Run
-`./install-vps.sh --help` for custom `--version`, `--listen`,
-`--data-dir`, `--allow-plaintext-http`, or `--dry-run` options.
+Non-interactive access options include `--caddy-sslip`,
+`--caddy-domain <host>`, `--tailscale-serve`, `--behind-tls-proxy`, and
+`--allow-plaintext-http`. Re-running `sudo ./install-vps.sh` offers a
+quick upgrade that preserves `/etc/coreview/server.env` and takes a
+pre-upgrade database backup. Run `./install-vps.sh --help` for the full
+option list.
 
 **Manual systemd setup (reference):**
 

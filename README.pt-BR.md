@@ -51,21 +51,26 @@ Ainda planejados:
 
 ### A partir de um arquivo de release ou instalador VPS (recomendado no Linux)
 
-Em uma VPS Linux, execute o instalador systemd automatizado do
+Em uma VPS Linux, execute o instalador CLI interativo do
 [release mais recente](https://github.com/Leandro-74/CoreView/releases)
-após verificar o checksum no `SHA256SUMS` (ele baixa o arquivo
-`amd64`/`arm64` compatível, valida o SHA-256, gera `COREVIEW_ADMIN_TOKEN`
-em `/etc/coreview/server.env`, instala `coreview` + `coreview-agent` e
-ativa `coreview.service`; executá-lo novamente faz backup do SQLite e
-atualiza com segurança):
+após verificar o checksum no `SHA256SUMS`. Ele guia a configuração de
+acesso (IP público + HTTPS automático via Caddy/`sslip.io`, domínio
+próprio, Tailscale Serve, proxy reverso existente, loopback ou HTTP
+direto), regras opcionais no UFW e inscrição automática da própria VPS
+(`device_class=server`); executá-lo novamente faz backup do SQLite e
+atualiza com segurança:
 
 ```bash
 curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/install-vps.sh
 curl -fsSLO https://github.com/Leandro-74/CoreView/releases/latest/download/SHA256SUMS
 grep 'install-vps.sh' SHA256SUMS | sha256sum -c -
 chmod +x install-vps.sh
-sudo ./install-vps.sh --behind-tls-proxy   # ou --tailscale-serve
+sudo ./install-vps.sh
 ```
+
+Para execução não interativa, passe flags como `--non-interactive`,
+`--caddy-sslip`, `--caddy-domain <host>`, `--tailscale-serve`,
+`--configure-firewall` e `--enroll-self`.
 
 Ou baixe o arquivo para o seu sistema/arquitetura mais o `SHA256SUMS`,
 verifique, descompacte e rode `./install-vps.sh` (ou instale manualmente):
