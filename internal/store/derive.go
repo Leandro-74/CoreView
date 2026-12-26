@@ -169,10 +169,23 @@ func (s *Store) DeriveCurrent(deviceID string, now, serverBoot time.Time, expect
 		return DerivedState{}, err
 	}
 	st := deriveCurrentFrom(dev, recent, windows, now, serverBoot, expectedSeconds)
-	if st.ContactState == ContactOnline && len(recent) > 0 {
+	var lastIngested time.Time
+	if len(recent) > 0 {
+		lastIngested = recent[len(recent)-1].IngestedAt
+	} else if dev.LastSeenAt != nil {
+		lastIngested = *dev.LastSeenAt
+	}
+	bootGrace := !serverBoot.IsZero() && !lastIngested.IsZero() &&
+		serverBoot.After(lastIngested) && !serverBoot.After(now)
+	if st.ContactState == ContactOnline && len(recent) > 0 && !bootGrace {
 		// Exact run start via SQL gap search (recent window is capped).
-		if start, ok := s.currentRunStart(deviceID, int64(st.Thresholds.LateAfter/time.Second)); ok {
+		if start, ok := s.currentRunStart(deviceID, st.Thresholds.LateAfter); ok {
 			st.ContactSince = start
+		}
+	}
+	if !st.Flapping && st.ContactState != ContactRetired && st.ContactState != ContactUnknownNeverSeen {
+		if fl, err := s.hasRecentFlaps(deviceID, now, st.Thresholds.LateAfter); err == nil && fl {
+			st.Flapping = true
 		}
 	}
 	return st, nil
@@ -238,12 +251,16 @@ func deriveCurrentFrom(dev Device, recent []ReportRow, windows []MaintenanceWind
 	effLast := lastIngested
 	bootGrace := false
 	if !serverBoot.IsZero() && serverBoot.After(lastIngested) && !serverBoot.After(now) {
-		effLast = serverBoot
+		// CONTRACT.md: after server restart, wait boot + 2*late_after before
+		// declaring absences. Offset effLast by +LateAfter so age <= LateAfter
+		// holds up to boot + 2*LateAfter, then progresses normally through Late.
+		effLast = serverBoot.Add(th.LateAfter)
 		bootGrace = true
 	}
 	age := now.Sub(effLast)
+	st.Flapping = isFlapping(recent, th.LateAfter, now)
 	if age > th.LateAfter {
-		if w := coveringWindow(windows, effLast, now); w != nil {
+		if w := activeWindow(windows, now); w != nil {
 			since := effLast.Add(th.LateAfter)
 			if w.StartsAt.After(since) {
 				since = w.StartsAt
@@ -274,7 +291,7 @@ func deriveCurrentFrom(dev Device, recent []ReportRow, windows []MaintenanceWind
 			st.ContactSince = onlineRunStart(recent, th.LateAfter, lastIngested)
 		}
 		if bootGrace {
-			st.ContactSince = effLast
+			st.ContactSince = serverBoot
 		}
 	case age <= th.UnresponsiveAfter:
 		st.ContactState = ContactLate
@@ -283,11 +300,13 @@ func deriveCurrentFrom(dev Device, recent []ReportRow, windows []MaintenanceWind
 		st.ContactState = ContactUnresponsive
 		st.ContactSince = effLast.Add(th.UnresponsiveAfter)
 	}
-	st.Flapping = isFlapping(recent, th.LateAfter, now)
 	return st
 }
 
 func onlineRunStart(recent []ReportRow, lateAfter time.Duration, fallback time.Time) time.Time {
+	if len(recent) == 0 {
+		return fallback
+	}
 	start := recent[len(recent)-1].IngestedAt
 	for i := len(recent) - 1; i > 0; i-- {
 		if recent[i].IngestedAt.Sub(recent[i-1].IngestedAt) > lateAfter {
@@ -295,48 +314,92 @@ func onlineRunStart(recent []ReportRow, lateAfter time.Duration, fallback time.T
 		}
 		start = recent[i-1].IngestedAt
 	}
-	if len(recent) == 0 {
-		return fallback
-	}
 	return start
 }
 
 // currentRunStart finds the ingest instant where the current online
 // run began: the first report after the last gap exceeding lateAfter.
-func (s *Store) currentRunStart(deviceID string, lateAfterSeconds int64) (time.Time, bool) {
-	var gapUnix sql.NullInt64
+func (s *Store) currentRunStart(deviceID string, lateAfter time.Duration) (time.Time, bool) {
+	var gapAt sql.NullString
 	err := s.db.QueryRow(`
-		SELECT MAX(u) FROM (
-			SELECT `+ingestedUnix+` AS u,
-			       LAG(`+ingestedUnix+`) OVER (ORDER BY ingested_at, seq) AS prev
+		SELECT MAX(cur) FROM (
+			SELECT ingested_at AS cur,
+			       LAG(ingested_at) OVER (ORDER BY ingested_at, seq) AS prev
 			FROM reports WHERE device_id = ?
-		) WHERE prev IS NOT NULL AND u - prev > ?`, deviceID, lateAfterSeconds).Scan(&gapUnix)
+		) WHERE prev IS NOT NULL
+		  AND ((strftime('%s', substr(cur, 1, 19)) - strftime('%s', substr(prev, 1, 19))) * 1000000000
+		       + (CAST(substr(cur, 21, 9) AS INTEGER) - CAST(substr(prev, 21, 9) AS INTEGER))) > ?`,
+		deviceID, lateAfter.Nanoseconds()).Scan(&gapAt)
 	if err != nil {
 		return time.Time{}, false
 	}
-	var startUnix sql.NullInt64
-	if gapUnix.Valid {
-		err = s.db.QueryRow(`
-			SELECT MIN(`+ingestedUnix+`) FROM reports
-			WHERE device_id = ? AND `+ingestedUnix+` > ?`, deviceID, gapUnix.Int64).Scan(&startUnix)
-	} else {
-		err = s.db.QueryRow(`
-			SELECT MIN(`+ingestedUnix+`) FROM reports WHERE device_id = ?`, deviceID).Scan(&startUnix)
+	if gapAt.Valid {
+		t, err := time.Parse(time.RFC3339Nano, gapAt.String)
+		return t, err == nil
 	}
-	if err != nil || !startUnix.Valid {
+	var minAt sql.NullString
+	err = s.db.QueryRow(`SELECT MIN(ingested_at) FROM reports WHERE device_id = ?`, deviceID).Scan(&minAt)
+	if err != nil || !minAt.Valid {
 		return time.Time{}, false
 	}
-	return time.Unix(startUnix.Int64, 0).UTC(), true
+	t, err := time.Parse(time.RFC3339Nano, minAt.String)
+	return t, err == nil
 }
 
-func coveringWindow(windows []MaintenanceWindow, gapStart, now time.Time) *MaintenanceWindow {
+func activeWindow(windows []MaintenanceWindow, at time.Time) *MaintenanceWindow {
 	for i := range windows {
 		w := &windows[i]
-		if w.EndsAt.After(gapStart) && !w.StartsAt.After(now) {
+		if !w.StartsAt.After(at) && at.Before(w.EndsAt) {
 			return w
 		}
 	}
 	return nil
+}
+
+func (s *Store) hasRecentFlaps(deviceID string, now time.Time, lateAfter time.Duration) (bool, error) {
+	cutoff := now.Add(-15 * time.Minute)
+	startStr := fmtTime(cutoff)
+	var seedAt sql.NullString
+	err := s.db.QueryRow(
+		`SELECT MAX(ingested_at) FROM reports WHERE device_id = ? AND ingested_at <= ?`,
+		deviceID, startStr).Scan(&seedAt)
+	if err != nil {
+		return false, err
+	}
+	if seedAt.Valid {
+		startStr = seedAt.String
+	}
+	rows, err := s.db.Query(`
+		SELECT ingested_at FROM reports
+		WHERE device_id = ? AND ingested_at >= ? AND ingested_at <= ?
+		ORDER BY ingested_at ASC, seq ASC`,
+		deviceID, startStr, fmtTime(now))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	var prev time.Time
+	hasPrev := false
+	transitions := 0
+	for rows.Next() {
+		var sAt string
+		if err := rows.Scan(&sAt); err != nil {
+			return false, err
+		}
+		t, err := time.Parse(time.RFC3339Nano, sAt)
+		if err != nil {
+			continue
+		}
+		if hasPrev && t.After(cutoff) && t.Sub(prev) > lateAfter {
+			transitions++
+			if transitions > 3 {
+				return true, nil
+			}
+		}
+		prev = t
+		hasPrev = true
+	}
+	return false, rows.Err()
 }
 
 func isFlapping(recent []ReportRow, lateAfter time.Duration, now time.Time) bool {
@@ -376,6 +439,8 @@ func fleetCluster(states []DerivedState) (map[string]bool, time.Time, bool) {
 	}
 	sort.Slice(crossed, func(i, j int) bool { return crossed[i].at.Before(crossed[j].at) })
 	try := func(window time.Duration, pct float64) (map[string]bool, time.Time, bool) {
+		var bestMembers []string
+		var bestAt time.Time
 		for i := range crossed {
 			var members []string
 			for _, c := range crossed[i:] {
@@ -384,13 +449,17 @@ func fleetCluster(states []DerivedState) (map[string]bool, time.Time, bool) {
 				}
 				members = append(members, c.deviceID)
 			}
-			if len(members) >= 3 && float64(len(members)) > pct*float64(eligible) {
-				set := make(map[string]bool, len(members))
-				for _, id := range members {
-					set[id] = true
-				}
-				return set, crossed[i].at, true
+			if len(members) >= 3 && float64(len(members)) > pct*float64(eligible) && len(members) > len(bestMembers) {
+				bestMembers = members
+				bestAt = crossed[i].at
 			}
+		}
+		if len(bestMembers) > 0 {
+			set := make(map[string]bool, len(bestMembers))
+			for _, id := range bestMembers {
+				set[id] = true
+			}
+			return set, bestAt, true
 		}
 		return nil, time.Time{}, false
 	}
@@ -420,6 +489,19 @@ func (s *Store) DetectFleetOutage(now, serverBoot time.Time, expectedSeconds int
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
+		recent, err := s.ListStoredEvents(id, start.Add(-5*time.Minute), start.Add(5*time.Minute))
+		if err == nil {
+			already := false
+			for _, ev := range recent {
+				if ev.Type == "server_correlated_outage" {
+					already = true
+					break
+				}
+			}
+			if already {
+				continue
+			}
+		}
 		ev := Event{
 			ID:         fmt.Sprintf("fleet:%d:%s", start.Unix(), id),
 			DeviceID:   id,

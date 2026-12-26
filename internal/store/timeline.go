@@ -99,21 +99,28 @@ func inWindow(at, from, to time.Time) bool {
 	return !at.Before(from) && at.Before(to)
 }
 
-func coveredAt(w *MaintenanceWindow, at time.Time) bool {
-	return w != nil && !at.Before(w.StartsAt) && at.Before(w.EndsAt)
+func anyWindowCovers(windows []MaintenanceWindow, at time.Time) bool {
+	for i := range windows {
+		w := &windows[i]
+		if !at.Before(w.StartsAt) && at.Before(w.EndsAt) {
+			return true
+		}
+	}
+	return false
 }
 
 // classifyGap assigns a retrospective segment cause to a closed
-// silence gap (CONTRACT.md axis 2). Suspend is probable when the
+// silence gap (CONTRACT.md axis 2). Reboots and same-boot agent
+// restarts explain identity transitions; suspend is probable when
 // device wall clock advanced far more than uptime across the same
-// boot/start (stored collected_at vs uptime_seconds); network is
-// probable when the first post-gap sample is a backfilled spool
-// entry collected long before it was ingested.
+// boot/start; network is probable when the first post-gap sample is
+// a backfilled spool entry collected long before it was ingested.
 func classifyGap(prev, curr ReportRow, th Thresholds) (cause, confidence string, isSuspend bool) {
-	sameBootStart := prev.Report.BootID == curr.Report.BootID &&
-		prev.Report.AgentStartID == curr.Report.AgentStartID
-	if !sameBootStart {
-		return CauseUnknown, ConfidenceNone, false
+	if prev.Report.BootID != curr.Report.BootID {
+		return CauseReboot, ConfidenceProbable, false
+	}
+	if prev.Report.AgentStartID != curr.Report.AgentStartID {
+		return CauseAgentRestartedSameBoot, ConfidenceProbable, false
 	}
 	if !prev.Report.CollectedAt.IsZero() && !curr.Report.CollectedAt.IsZero() {
 		wall := curr.Report.CollectedAt.Sub(prev.Report.CollectedAt)
@@ -224,18 +231,17 @@ func (s *Store) Timeline(deviceID string, from, to time.Time, serverBoot time.Ti
 			}
 			effPrev := prev.IngestedAt
 			if !serverBoot.IsZero() && serverBoot.After(prev.IngestedAt) && serverBoot.Before(curr.IngestedAt) {
-				effPrev = serverBoot
+				effPrev = serverBoot.Add(th.LateAfter)
 			}
 			lateAt := effPrev.Add(th.LateAfter)
 			unrespAt := effPrev.Add(th.UnresponsiveAfter)
-			gapWindow := coveringWindow(windows, prev.IngestedAt, curr.IngestedAt)
 			if curr.IngestedAt.After(lateAt) {
 				var isSuspend bool
 				segCause, segConfidence, isSuspend = classifyGap(*prev, curr, th)
-				if inWindow(lateAt, from, to) && !coveredAt(gapWindow, lateAt) {
+				if inWindow(lateAt, from, to) && !anyWindowCovers(windows, lateAt) {
 					derived = append(derived, derivedEvent(deviceID, "contact_late", lateAt))
 				}
-				if curr.IngestedAt.After(unrespAt) && inWindow(unrespAt, from, to) && !coveredAt(gapWindow, unrespAt) {
+				if curr.IngestedAt.After(unrespAt) && inWindow(unrespAt, from, to) && !anyWindowCovers(windows, unrespAt) {
 					derived = append(derived, derivedEvent(deviceID, "contact_unresponsive", unrespAt))
 				}
 				if isSuspend {
@@ -264,6 +270,26 @@ func (s *Store) Timeline(deviceID string, from, to time.Time, serverBoot time.Ti
 		}
 		p := curr
 		prev = &p
+	}
+	if prev != nil {
+		gapEnd := to
+		if dev.RevokedAt != nil && dev.RevokedAt.Before(gapEnd) {
+			gapEnd = *dev.RevokedAt
+		}
+		if gapEnd.After(prev.IngestedAt) {
+			effPrev := prev.IngestedAt
+			if !serverBoot.IsZero() && serverBoot.After(prev.IngestedAt) && serverBoot.Before(gapEnd) {
+				effPrev = serverBoot.Add(th.LateAfter)
+			}
+			lateAt := effPrev.Add(th.LateAfter)
+			unrespAt := effPrev.Add(th.UnresponsiveAfter)
+			if gapEnd.After(lateAt) && inWindow(lateAt, from, to) && !anyWindowCovers(windows, lateAt) {
+				derived = append(derived, derivedEvent(deviceID, "contact_late", lateAt))
+			}
+			if gapEnd.After(unrespAt) && inWindow(unrespAt, from, to) && !anyWindowCovers(windows, unrespAt) {
+				derived = append(derived, derivedEvent(deviceID, "contact_unresponsive", unrespAt))
+			}
+		}
 	}
 	for _, w := range windows {
 		if inWindow(w.StartsAt, from, to) {

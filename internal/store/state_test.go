@@ -217,16 +217,27 @@ func TestDeriveCurrentStatesAndTiers(t *testing.T) {
 		t.Fatalf("online during window = %+v", st)
 	}
 
-	// Server boot grace: silence before boot does not count.
+	// Server boot grace: silence before boot + 2*late_after does not count.
 	booted := enrollTestDevice(t, s, "code-d-boot", "booted")
 	if err := s.SetDeviceClass(booted.ID, DeviceClassServer); err != nil {
 		t.Fatal(err)
 	}
 	insertCPUReport(t, s, booted.ID, 1, base, 10)
 	boot := base.Add(time.Hour)
-	st, _ = s.DeriveCurrent(booted.ID, boot.Add(30*time.Second), boot, 30)
-	if st.ContactState != ContactOnline {
-		t.Fatalf("boot grace = %+v, want online", st)
+	st, _ = s.DeriveCurrent(booted.ID, boot.Add(115*time.Second), boot, 30)
+	if st.ContactState != ContactOnline || !st.ContactSince.Equal(boot) {
+		t.Fatalf("boot grace = %+v, want online since boot", st)
+	}
+	st, _ = s.DeriveCurrent(booted.ID, boot.Add(125*time.Second), boot, 30)
+	if st.ContactState != ContactLate || !st.ContactSince.Equal(boot.Add(120*time.Second)) {
+		t.Fatalf("post-boot-grace late = %+v", st)
+	}
+
+	// Expired maintenance window must re-evaluate current evidence rather
+	// than keeping the device paused_expected permanently.
+	st, _ = s.DeriveCurrent(paused.ID, base.Add(2*time.Hour), time.Time{}, 30)
+	if st.ContactState != ContactUnresponsive {
+		t.Fatalf("expired maintenance state = %+v, want unresponsive", st)
 	}
 }
 
@@ -269,7 +280,7 @@ func hasEvent(events []Event, typ string) bool {
 
 func TestTimelineDescReturnsNewestPage(t *testing.T) {
 	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
-	from, to := base.Add(-time.Hour), base.Add(3*time.Hour)
+	from, to := base.Add(-time.Hour), base.Add(45*time.Second)
 	s := openTemp(t)
 	dev := enrollTestDevice(t, s, "code-t-tldesc", "srv")
 	insertFullReport(t, s, dev.ID, "boot-a", "start-1", 1, base, 100, base)
@@ -448,5 +459,54 @@ func TestFleetOutageMinorityNoDetection(t *testing.T) {
 	created, _, err := s.DetectFleetOutage(base.Add(3*time.Minute), time.Time{}, 30)
 	if err != nil || created != 0 {
 		t.Fatalf("minority created=%d err=%v, want 0", created, err)
+	}
+}
+
+func TestTimelineOpenGapAndRebootSegmentCause(t *testing.T) {
+	s := openTemp(t)
+	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	dev := enrollTestDevice(t, s, "code-t-opengap", "srv")
+	if err := s.SetDeviceClass(dev.ID, DeviceClassServer); err != nil {
+		t.Fatal(err)
+	}
+	insertFullReport(t, s, dev.ID, "boot-a", "start-1", 1, base, 100, base)
+	// Query open outage without a recovery report yet.
+	openEvents, err := s.Timeline(dev.ID, base.Add(-time.Minute), base.Add(5*time.Minute), time.Time{}, 30, true, 500, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	findEvent(t, openEvents, "contact_late")
+	findEvent(t, openEvents, "contact_unresponsive")
+
+	// Reboot closes the gap and contact_recovered must carry CauseReboot.
+	insertFullReport(t, s, dev.ID, "boot-b", "start-2", 1, base.Add(6*time.Minute), 5, base.Add(6*time.Minute))
+	insertFullReport(t, s, dev.ID, "boot-b", "start-2", 2, base.Add(6*time.Minute+30*time.Second), 35, base.Add(6*time.Minute+30*time.Second))
+	closedEvents, err := s.Timeline(dev.ID, base.Add(-time.Minute), base.Add(7*time.Minute), time.Time{}, 30, true, 500, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := findEvent(t, closedEvents, "contact_recovered")
+	if rec.Data["segment_cause"] != CauseReboot || rec.Data["segment_confidence"] != ConfidenceProbable {
+		t.Fatalf("reboot recovery segment = %+v", rec.Data)
+	}
+}
+
+func TestCurrentRunStartFirstPostGapReport(t *testing.T) {
+	s := openTemp(t)
+	base := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	dev := enrollTestDevice(t, s, "code-t-runstart", "srv")
+	if err := s.SetDeviceClass(dev.ID, DeviceClassServer); err != nil {
+		t.Fatal(err)
+	}
+	insertCPUReport(t, s, dev.ID, 1, base, 10)
+	postGap := base.Add(5 * time.Minute)
+	insertCPUReport(t, s, dev.ID, 2, postGap, 10)
+	insertCPUReport(t, s, dev.ID, 3, postGap.Add(10*time.Second), 10)
+	st, err := s.DeriveCurrent(dev.ID, postGap.Add(15*time.Second), time.Time{}, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.ContactState != ContactOnline || !st.ContactSince.Equal(postGap) {
+		t.Fatalf("ContactSince = %v, want first post-gap %v (state=%s)", st.ContactSince, postGap, st.ContactState)
 	}
 }

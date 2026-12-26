@@ -122,7 +122,7 @@ func TestBuildWeeklySuspendAvailability(t *testing.T) {
 	insertRich(t, s, dev, 2, day0.Add(2*time.Hour), day0.Add(2*time.Hour), 1300, fptr(10), fptr(10))
 	insertRich(t, s, dev, 3, day0.Add(2*time.Hour+30*time.Second), day0.Add(2*time.Hour+30*time.Second), 1330, fptr(10), fptr(10))
 
-	now := day0.Add(3 * 24 * time.Hour)
+	now := day0.Add(2*time.Hour + 45*time.Second)
 	b := &Builder{Store: s, ExpectedSeconds: 30}
 	rep, err := b.BuildWeekly(now, time.UTC)
 	if err != nil {

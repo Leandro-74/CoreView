@@ -510,7 +510,10 @@ func (s *Store) RedeemEnrollment(codeHash, name, publicKeyB64, fingerprint strin
 		`INSERT INTO devices(id, name, public_key_b64, fingerprint, created_at)
 		 VALUES(?, ?, ?, ?, ?)`,
 		deviceID, name, publicKeyB64, fingerprint, fmtTime(now)); err != nil {
-		return Device{}, ErrDuplicateKey
+		if isUniqueConstraintErr(err) {
+			return Device{}, ErrDuplicateKey
+		}
+		return Device{}, err
 	}
 	if _, err := tx.Exec(
 		`UPDATE enrollments SET used_at = ?, device_id = ? WHERE id = ?`,
@@ -522,8 +525,12 @@ func (s *Store) RedeemEnrollment(codeHash, name, publicKeyB64, fingerprint strin
 	}
 	return Device{
 		ID: deviceID, Name: name, PublicKeyB64: publicKeyB64,
-		Fingerprint: fingerprint, CreatedAt: now,
+		Fingerprint: fingerprint, DeviceClass: DefaultDeviceClass, CreatedAt: now,
 	}, nil
+}
+
+func isUniqueConstraintErr(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
 func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
