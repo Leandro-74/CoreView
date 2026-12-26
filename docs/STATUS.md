@@ -8,7 +8,9 @@ API (enrollment, signed ingest, settings, revocation) with an embedded
 web dashboard GUI (`internal/webui/`, #4) and a Linux/Windows agent.
 Decisions D1–D5 and D7 are accepted in `docs/adr/` (ADR-0001 transport,
 ADR-0002 stack, ADR-0003 enrollment, ADR-0004 storage, ADR-0005 client
-apps and service architecture); D6 remains open. The P1 contract (#6) is
+apps and service architecture); ADR-0006 (#35) accepts the optional
+backward-compatible `device_class` hint on `POST /api/v1/enroll`; D6
+remains open. The P1 contract (#6) is
 frozen in `docs/CONTRACT.md` (contact/cause/evidence axes, hybrid
 events, per-class timers, read API shapes; agent probes deferred from
 the MVP). Tiered retention, metric rollups, hourly cleanup, and
@@ -74,6 +76,13 @@ profile/packaging polish (#31, #32) have landed on `main`:
   secret-safe VPS self-enrollment (`device_class=server`), filtered
   auxiliary `linuxdeploy*.AppImage` assets out of `.github/workflows/release.yml`,
   and published `v0.2.1`.
+- `#35`: Added optional validated `device_class` hint on
+  `POST /api/v1/enroll` (ADR-0006) so Android phones auto-register as
+  `android_economical` / `android_fgs`, localized Android `device_class`
+  labels, implemented best-effort `/proc/stat` + `cpufreq` + `/proc/loadavg`
+  telemetry in `AndroidMetricsCollector` (`docs/PITFALLS.md`), and
+  surfaced an explicit `"Restricted by Android OS"` / `"Restrito pelo
+  Android"` CPU subtitle across WebUI, Desktop UI, and Android UI.
 
 The project is licensed under Apache-2.0. macOS and iOS are out of scope
 (maintainer decision). The project is published at
@@ -84,7 +93,8 @@ current system for this session is Arch Linux.
 
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
-| Arch Linux + GitHub Actions (Linux, Windows, Android) | #34 / `v0.2.1` (`d21db7a`, tag `v0.2.1`, 2026-12-26) | Local Arch Linux: `bash -n` on `scripts/{install-vps,release}.sh`, `scripts/release.sh v0.2.1` archive + `sha256sum -c SHA256SUMS`, `install-vps.sh` `--help` / `--dry-run` / `--interactive --dry-run` piped wizard tests (`--caddy-sslip`, `--caddy-domain`, `--tailscale-serve`) / invalid-arg rejection, YAML parse on `.github/workflows/release.yml`, `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (5/5), `cargo check`, `go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `go test -race -count=1 ./...`; GitHub Actions CI run `52007617888` (`check` `1m5s`, `desktop (ubuntu-latest)` `58s`, `desktop (windows-latest)` `1m32s`, `android` `1m35s`); GitHub Actions Release run `52007830688` (`artifacts` `1m7s`, `docker` `46s`, `desktop (ubuntu-latest)` `6m28s`, `desktop (windows-latest)` `6m36s`, `android` `1m12s`) | Pass on Arch Linux, all 4 CI jobs, and all 5 `v0.2.1` Release jobs (13 clean published assets on `v0.2.1` plus `ghcr.io/leandro-74/coreview-server:v0.2.1`; binaries/APK unsigned pending maintainer signing keys). Remaining unverified on physical target hardware: live `install-vps.sh` execution on a VPS, live Windows desktop/installer & post-#27 SCM/ACL runtime checks on the Windows notebook, and physical Android device boot/QR tests plus multi-day OEM gap measurements (#15) |
+| Arch Linux + GitHub Actions (Linux, Windows, Android) | #35 (`eba9b18`, 2026-12-26) | Local Arch Linux: `node --check` on WebUI & Desktop JS, WebUI i18n parity (`308` keys), Desktop i18n parity (`209` keys), Android XML parity (`139` keys), `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (5/5), `cargo check`, `go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `go test -race -count=1 ./...` (including `TestRedeemEnrollmentWithClass` and `TestEnrollWithDeviceClass`); GitHub Actions CI run `52021612096` (`check` `1m15s`, `desktop (ubuntu-latest)` `1m2s`, `desktop (windows-latest)` `1m30s`, `android` `1m27s` running `gradle -p android --max-workers=4 testDebugUnitTest assembleDebug` including `AndroidMetricsCollectorTest` & `enrollSendsDeviceClassHint`) | Pass on Arch Linux and all 4 CI jobs on `main`. Remaining unverified on physical target hardware / pending next release tag: cutting `v0.2.2` to ship #35 binaries/APK, re-enrolling or testing updated Android APK on physical device, live Windows installer & post-#27 SCM/ACL checks, and multi-day Android OEM gap measurements (#15) |
+| Arch Linux + GitHub Actions (Linux, Windows, Android) | #34 / `v0.2.1` (`d21db7a`, tag `v0.2.1`, 2026-12-26) | Local Arch Linux + CI run `52007617888` + Release run `52007830688` (`13` clean assets + Docker) | Pass (live VPS oracle/Caddy setup reported working by maintainer) |
 | Arch Linux + GitHub Actions (Linux, Windows, Android) | #33 / `v0.2.0` (`a4531d3`, tag `v0.2.0`, 2026-12-26) | Local Arch Linux + CI run `52003362611` + Release run `52003617032` | Pass |
 | Arch Linux + GitHub Actions (Linux, Windows, Android) | #31, Android `pt-BR`, #32 (`8646918`, 2026-12-26) | Local Arch Linux + GitHub Actions run `52001973172` (all 4 CI jobs) | Pass |
 | Arch Linux + GitHub Actions (Linux, Windows, Android) | Phase 3 (#15 implementation) (`5c9dbc0`, 2026-12-26) | Local Go/Rust/JS checks + GitHub Actions run `51994191408` (all 4 jobs) | Pass |
@@ -106,26 +116,25 @@ stay in local configuration only (see `AGENTS.md`).
 
 - P0 (#1, #5), P1 (#6), P2 (#7), P3 (#8), P4 (#9), P5 (#2), P6 (#10),
   P7 (#11), P8 (#12), P9 (#13), P10 (#4, #16–#19), P11 (#14),
-  P12 (#30), #20–#34, releases `v0.2.0` and `v0.2.1`, and ADR-0005 are
-  complete on `main`.
+  P12 (#30), #20–#35, releases `v0.2.0` and `v0.2.1`, ADR-0005, and
+  ADR-0006 are complete on `main`.
 - P13 (#15): Android app (`android/`) implemented, localized (`en`/`pt-BR`),
-  unit-tested, and APK-built in CI (`v0.2.1` release asset published);
-  remains open pending physical multi-day OEM gap measurements and device
-  smoke tests.
+  unit-tested, and APK-built in CI (with #35 fixes landed on `main`,
+  awaiting decision on cutting `v0.2.2`); remains open pending physical
+  multi-day OEM gap measurements.
 
 ## Next steps
 
+- Optionally cut `v0.2.2` release once any further refinements from live
+  device testing are collected (to ship #35 server, desktop UI, and
+  Android APK changes).
 - Physical-device verification:
-  - Test `install-vps.sh` live on the maintainer's Linux ARM64 VPS
-    (interactive wizard, Caddy HTTPS / Tailscale, UFW, and self-enrollment
-    as `device_class=server`).
-  - Test #27 (Windows SCM/ACL fixes) and #30 / `v0.2.1` installers
-    (`.msi` / NSIS `.exe` / `.deb` / `.AppImage`) live on the
-    maintainer's Windows notebook and Linux desktop.
-  - Sideload/test the `v0.2.1` Android APK on ≥2 physical Android OEM
-    devices, assign `android_economical` / `android_fgs` in Web Admin,
-    verify QR enrollment and boot persistence, and record multi-day gap
-    measurements to close #15.
+  - Test `v0.2.1` / updated Windows installer and #27 SCM/ACL fixes on
+    the maintainer's Windows notebook.
+  - Sideload/test updated Android APK on ≥2 physical Android OEM
+    devices, verify automatic `android_economical` / `android_fgs`
+    assignment on fresh enroll, and record multi-day gap measurements to
+    close #15.
 - Maintainer signing keys (optional future release hardening): configure
   GPG (`COREVIEW_GPG_*`), Authenticode, and Android release keystore
   (`COREVIEW_ANDROID_KEYSTORE_*`) secrets.
