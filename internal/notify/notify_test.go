@@ -140,3 +140,46 @@ func TestDispatcherBackoffGatesRetry(t *testing.T) {
 		t.Fatalf("after due retry attempts=%d sends=%d", got.Attempts, len(always.sends))
 	}
 }
+
+func TestDispatcherRetryAfterFloorMaxAttemptsAndCancel(t *testing.T) {
+	// RetryAfter floor must hold even under -20% jitter.
+	for i := 0; i < 50; i++ {
+		if d := backoffForPass(0, 45*time.Second, 5*time.Second, 15*time.Minute); d < 45*time.Second {
+			t.Fatalf("backoff = %v, dropped below RetryAfter 45s", d)
+		}
+	}
+
+	s := openTestStore(t)
+	base := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	row := enqueueTest(t, s, base)
+	now := base
+
+	// Shutdown cancellation must not increment attempts or record failure.
+	cancelCh := &fakeChannel{typ: ChannelTelegram, failFirst: 100}
+	d := &Dispatcher{
+		Store: s, Channels: []Channel{cancelCh}, Now: func() time.Time { return now },
+		BaseBackoff: time.Second, MaxAttempts: 2,
+	}
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := d.RunOnce(cctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled RunOnce err = %v, want Canceled", err)
+	}
+	got, _ := s.GetNotification(row.ID)
+	if got.Attempts != 0 || got.Status != store.OutboxPending {
+		t.Fatalf("cancelled RunOnce mutated row: %+v", got)
+	}
+
+	// Exhaust MaxAttempts=2 -> permanently failed, stops retrying.
+	if _, err := d.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	if _, err := d.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetNotification(row.ID)
+	if got.Status != store.OutboxFailed || got.Attempts != 2 || got.NextAttemptAt != nil {
+		t.Fatalf("max attempts row = %+v, want OutboxFailed", got)
+	}
+}

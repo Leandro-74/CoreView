@@ -15,11 +15,12 @@ import (
 func randFloat() float64 { return rand.Float64() }
 
 const (
-	defaultBatchSize   = 50
-	defaultSendTimeout = 10 * time.Second
-	defaultBaseBackoff = 30 * time.Second
-	defaultMaxBackoff  = 15 * time.Minute
-	defaultRunInterval = 15 * time.Second
+	defaultBatchSize    = 50
+	defaultSendTimeout  = 10 * time.Second
+	defaultBaseBackoff  = 30 * time.Second
+	defaultMaxBackoff   = 15 * time.Minute
+	defaultRunInterval  = 15 * time.Second
+	defaultMaxAttempts  = 12
 )
 
 // Dispatcher fans pending outbox rows out to every configured
@@ -35,6 +36,7 @@ type Dispatcher struct {
 	SendTimeout time.Duration
 	BaseBackoff time.Duration
 	MaxBackoff  time.Duration
+	MaxAttempts int
 }
 
 func (d *Dispatcher) now() time.Time {
@@ -74,6 +76,10 @@ func (d *Dispatcher) RunOnce(ctx context.Context) (int, error) {
 	if maxBackoff <= 0 {
 		maxBackoff = defaultMaxBackoff
 	}
+	maxAttempts := d.MaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = defaultMaxAttempts
+	}
 	now := d.now()
 	rows, err := d.Store.ListPendingNotifications(now, batch)
 	if err != nil {
@@ -106,6 +112,9 @@ func (d *Dispatcher) RunOnce(ctx context.Context) (int, error) {
 			sendCtx, cancel := context.WithTimeout(ctx, timeout)
 			sendErr := ch.Send(sendCtx, msg)
 			cancel()
+			if sendErr != nil && ctx.Err() != nil {
+				return sent, ctx.Err()
+			}
 			at := d.now()
 			if sendErr == nil {
 				if err := d.Store.RecordDeliverySuccess(row.ID, typ, at); err != nil {
@@ -134,6 +143,12 @@ func (d *Dispatcher) RunOnce(ctx context.Context) (int, error) {
 				return sent, err
 			}
 			sent++
+			continue
+		}
+		if row.Attempts+1 >= maxAttempts {
+			if err := d.Store.MarkNotificationPermanentFailure(row.ID, joinErrors(failParts), d.now()); err != nil {
+				return sent, err
+			}
 			continue
 		}
 		next := d.now().Add(backoffForPass(row.Attempts, retryAfter, base, maxBackoff))

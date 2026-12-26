@@ -163,6 +163,12 @@ func backoffForPass(attempts int, retryAfter, base, max time.Duration) time.Dura
 	if jitter < time.Second {
 		jitter = time.Second
 	}
+	if retryAfter > jitter {
+		jitter = retryAfter
+	}
+	if jitter > time.Hour && retryAfter <= time.Hour {
+		jitter = time.Hour
+	}
 	return jitter
 }
 
