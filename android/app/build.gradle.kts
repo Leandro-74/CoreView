@@ -18,8 +18,26 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        val ksPath = System.getenv("COREVIEW_ANDROID_KEYSTORE_PATH")
+        val ksPass = System.getenv("COREVIEW_ANDROID_KEYSTORE_PASSWORD")
+        val keyAliasEnv = System.getenv("COREVIEW_ANDROID_KEY_ALIAS")
+        val keyPass = System.getenv("COREVIEW_ANDROID_KEY_PASSWORD")
+        if (!ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() &&
+            !keyAliasEnv.isNullOrBlank() && !keyPass.isNullOrBlank()
+        ) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = keyAliasEnv
+                keyPassword = keyPass
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

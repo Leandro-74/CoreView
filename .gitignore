@@ -18,6 +18,7 @@ target/
 bin/
 obj/
 node_modules/
+apps/desktop/src-tauri/binaries/
 
 # Python
 __pycache__/
