@@ -1,12 +1,20 @@
 import { api } from "../api.js";
 import { openIncidentWindowDialog } from "../components/modals.js";
 import { showToast } from "../components/toast.js";
-import { esc, formatDateTime, formatNumber, formatRelative } from "../format.js";
+import { esc, formatBytes, formatDateTime, formatNumber, formatPercent, formatRelative } from "../format.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
 import { refreshData, setSelectedDevice, store, syncUrlState } from "../state.js";
 
 const STATES = ["all", "firing", "pending", "resolved"];
+
+function formatIncidentValue(inc) {
+  if (inc.metric === "disk_used_bytes") return formatBytes(inc.value);
+  if (["cpu_percent", "memory_percent", "disk_percent", "battery_percent"].includes(inc.metric)) {
+    return formatPercent(inc.value);
+  }
+  return formatNumber(inc.value, 2);
+}
 
 export function render(container, { onNavigate }) {
   const incidents = store.incidents || [];
@@ -20,7 +28,7 @@ export function render(container, { onNavigate }) {
         <p class="page-subtitle">${esc(t("incidents.sub"))}</p>
       </div>
       <div class="page-actions">
-        <div class="segmented" role="group" aria-label="Incident state">
+        <div class="segmented" role="group" aria-label="${esc(t("incidents.state_label"))}">
           ${STATES.map((s) => `
             <button type="button" class="segmented-btn ${store.incidentFilter === s ? "is-active" : ""}" data-inc-state="${s}">
               ${esc(t(`incidents.state_${s}`))}
@@ -28,7 +36,7 @@ export function render(container, { onNavigate }) {
           `).join("")}
         </div>
         ${store.selectedDeviceId ? `
-          <div class="segmented" role="group" aria-label="Scope">
+          <div class="segmented" role="group" aria-label="${esc(t("incidents.scope_label"))}">
             <button type="button" class="segmented-btn ${store.incidentScope === "all" ? "is-active" : ""}" data-inc-scope="all">${esc(t("incidents.scope_all"))}</button>
             <button type="button" class="segmented-btn ${store.incidentScope === "selected" ? "is-active" : ""}" data-inc-scope="selected">${esc(t("incidents.scope_selected"))}</button>
           </div>
@@ -61,7 +69,7 @@ export function render(container, { onNavigate }) {
                 </div>
                 <div class="adw-row-desc" style="margin-top:5px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
                   <span class="tabular">${esc(t("incidents.since", { time: formatRelative(inc.firing_since || inc.first_seen_at) }))}</span>
-                  ${inc.value !== undefined && inc.value !== null ? `<span class="pill tabular">${esc(t("incidents.value", { val: formatNumber(inc.value, 2) }))}</span>` : ""}
+                  ${inc.value !== undefined && inc.value !== null ? `<span class="pill tabular">${esc(t("incidents.value", { val: formatIncidentValue(inc) }))}</span>` : ""}
                   ${inc.acked_at ? `<span class="pill pill-accent">${esc(t("incidents.acked"))}</span>` : ""}
                   ${snoozed ? `<span class="pill" title="${esc(inc.snooze_reason || "")}">${esc(t("incidents.snoozed_until", { time: formatDateTime(inc.snooze_until) }))}</span>` : ""}
                   ${silenced ? `<span class="pill" title="${esc(inc.silence_reason || "")}">${esc(t("incidents.silenced_until", { time: formatDateTime(inc.silence_until) }))}${inc.silence_reason ? ` · ${esc(inc.silence_reason)}` : ""}</span>` : ""}
@@ -85,6 +93,7 @@ export function render(container, { onNavigate }) {
           `;
         }).join("")}
       </div>
+      ${incidents.length >= 500 ? `<p class="section-subtitle" style="margin-top:10px">${esc(t("incidents.capped"))}</p>` : ""}
     `}
   `;
 
