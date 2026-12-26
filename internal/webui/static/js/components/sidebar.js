@@ -14,7 +14,7 @@ let popoverEl = null;
 let popoverTrigger = null;
 let popoverSearch = "";
 
-function closePopover(restoreFocus = false) {
+export function closePopover(restoreFocus = false) {
   if (popoverEl) {
     popoverEl.remove();
     popoverEl = null;
@@ -212,7 +212,7 @@ export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) 
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <aside class="sidebar" aria-label="Primary navigation">
         <div class="sidebar-head">
-          <a href="${esc(routeHref("overview"))}" class="brand-lockup" style="text-decoration:none" translate="no">
+          <a href="${esc(routeHref("overview"))}" class="brand-lockup" id="brand-link" style="text-decoration:none" translate="no">
             <span class="brand-mark brand-mark-sm">${icon("brand")}</span>
             <span>CoreView</span>
           </a>
@@ -305,7 +305,7 @@ export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) 
   const trigger = root.querySelector("#device-picker-trigger");
   trigger?.addEventListener("click", () => openPopover(trigger, onAddDevice, onNavigate));
 
-  root.querySelectorAll("[data-nav], #settings-gear-btn, #mobile-gear-btn").forEach((link) => {
+  root.querySelectorAll("[data-nav], #settings-gear-btn, #mobile-gear-btn, #brand-link").forEach((link) => {
     link.addEventListener("click", () => toggleDrawer(false));
   });
 
@@ -362,8 +362,12 @@ export function updateSidebarChrome(root) {
     else gear.removeAttribute("aria-current");
   }
 
+  const brand = root.querySelector("#brand-link");
+  if (brand) brand.setAttribute("href", routeHref("overview"));
+
   const syncLabel = root.querySelector("#sync-status-label");
   if (syncLabel) {
+    syncLabel.title = store.lastSyncedAt ? formatRelative(store.lastSyncedAt) : "";
     syncLabel.textContent = store.rateLimited
       ? t("sync.rate_limited")
       : store.paused
