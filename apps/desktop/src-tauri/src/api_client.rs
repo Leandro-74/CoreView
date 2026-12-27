@@ -246,6 +246,21 @@ pub async fn get_device(
     send_json(Method::GET, url, Some(token), None).await
 }
 
+pub async fn get_device_widgets(
+    base_url: &str,
+    allow_http: bool,
+    token: &str,
+    id: &str,
+) -> Result<Value, ApiError> {
+    let url = build_endpoint(
+        base_url,
+        allow_http,
+        &["api", "v1", "devices", id, "widgets"],
+        &[],
+    )?;
+    send_json(Method::GET, url, Some(token), None).await
+}
+
 pub async fn get_reports(
     base_url: &str,
     allow_http: bool,

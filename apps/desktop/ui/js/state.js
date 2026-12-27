@@ -26,6 +26,7 @@ export const store = {
   devices: [],
   selectedDeviceId: readStr(DEVICE_KEY, ""),
   deviceDetail: null,
+  deviceWidgets: null,
   reports: [],
   reportsMeta: { deviceId: "", window: "15m" },
   reportsWindow: "15m",
@@ -81,6 +82,7 @@ export function setSelectedDevice(id) {
     localStorage.setItem(DEVICE_KEY, store.selectedDeviceId);
   } catch (_) {}
   store.deviceDetail = null;
+  store.deviceWidgets = null;
   store.reports = [];
   store.reportsMeta = { deviceId: "", window: store.reportsWindow };
   store.timeline = [];
@@ -98,6 +100,7 @@ export function resetStore() {
   store.session = null;
   store.devices = [];
   store.deviceDetail = null;
+  store.deviceWidgets = null;
   store.reports = [];
   store.reportsMeta = { deviceId: "", window: store.reportsWindow };
   store.timeline = [];
@@ -243,6 +246,7 @@ async function refreshOnce(forceAll) {
       store.selectedDeviceId = "";
       snapshotDeviceId = "";
       store.deviceDetail = null;
+      store.deviceWidgets = null;
       store.reports = [];
       store.reportsMeta = { deviceId: "", window: store.reportsWindow };
       store.timeline = [];
@@ -253,58 +257,45 @@ async function refreshOnce(forceAll) {
 
     if (store.route === "overview") {
       if (activeId) {
+        const win = store.reportsWindow || "15m";
         const needFull = forceAll || store.reports.length === 0 ||
-          store.reportsMeta.deviceId !== activeId || store.reportsMeta.window !== "15m";
+          store.reportsMeta.deviceId !== activeId || store.reportsMeta.window !== win ||
+          !store.deviceWidgets;
         if (needFull) {
-          const since15m = windowSinceISO("15m");
-          const [detail, reports, timeline] = await Promise.all([
+          const since = windowSinceISO(win);
+          const [detail, reports, timeline, widgets] = await Promise.all([
             bridge.getDevice(activeId),
-            bridge.getDeviceReports(activeId, { since: since15m, order: "desc", limit: 300 }),
-            bridge.getDeviceTimeline(activeId, { order: "desc", limit: 15 })
+            bridge.getDeviceReports(activeId, { since, order: "desc", limit: 2000 }),
+            bridge.getDeviceTimeline(activeId, { order: "desc", limit: 15 }),
+            bridge.getDeviceWidgets(activeId)
           ]);
           if (isStale()) return;
           store.deviceDetail = detail;
           syncDeviceInFleet(detail);
           store.reports = Array.isArray(reports) ? reports.reverse() : [];
-          store.reportsMeta = { deviceId: activeId, window: "15m" };
+          store.reportsMeta = { deviceId: activeId, window: win };
           store.timeline = Array.isArray(timeline) ? timeline.reverse() : [];
+          store.deviceWidgets = widgets || null;
         } else {
           const detail = await bridge.getDevice(activeId);
           if (isStale()) return;
           store.deviceDetail = detail;
           syncDeviceInFleet(detail);
-          appendLatestReport(detail?.latest_report, "15m");
+          appendLatestReport(detail?.latest_report, win);
           if (doSlow) {
-            const recent = await bridge.getDeviceTimeline(activeId, { order: "desc", limit: 15 });
+            const [recent, widgets] = await Promise.all([
+              bridge.getDeviceTimeline(activeId, { order: "desc", limit: 15 }),
+              bridge.getDeviceWidgets(activeId)
+            ]);
             if (isStale()) return;
             store.timeline = Array.isArray(recent) ? recent.reverse() : [];
+            if (widgets) store.deviceWidgets = widgets;
           }
         }
       } else if (!doSlow) {
         const fleet = await bridge.listDevices();
         if (isStale()) return;
         store.devices = Array.isArray(fleet) ? fleet : [];
-      }
-    } else if (store.route === "metrics" && activeId) {
-      const needFull = forceAll || store.reports.length === 0 ||
-        store.reportsMeta.deviceId !== activeId || store.reportsMeta.window !== store.reportsWindow;
-      if (needFull) {
-        const since = windowSinceISO(store.reportsWindow);
-        const [detail, reports] = await Promise.all([
-          bridge.getDevice(activeId),
-          bridge.getDeviceReports(activeId, { since, order: "desc", limit: 2000 })
-        ]);
-        if (isStale()) return;
-        store.deviceDetail = detail;
-        syncDeviceInFleet(detail);
-        store.reports = Array.isArray(reports) ? reports.reverse() : [];
-        store.reportsMeta = { deviceId: activeId, window: store.reportsWindow };
-      } else {
-        const detail = await bridge.getDevice(activeId);
-        if (isStale()) return;
-        store.deviceDetail = detail;
-        syncDeviceInFleet(detail);
-        appendLatestReport(detail?.latest_report, store.reportsWindow);
       }
     } else if (store.route === "timeline" && activeId) {
       const since = windowSinceISO(store.timelineWindow);

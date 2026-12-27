@@ -56,6 +56,7 @@ export const bridge = {
   getViewerConfig: () => invokeCmd("get_viewer_config"),
   listDevices: (state = null) => invokeCmd("list_devices", { state }),
   getDevice: (id) => invokeCmd("get_device", { id }),
+  getDeviceWidgets: (id) => invokeCmd("get_device_widgets", { id }),
   getDeviceReports: (id, params = {}) =>
     invokeCmd("get_device_reports", {
       id,

@@ -1,4 +1,5 @@
 import { deriveNetworkRates, disposeCharts, renderTimeSeriesChart } from "./charts.js";
+import { renderWidgetsGrid } from "./widgets.js";
 import {
   bannerClass,
   copyText,
@@ -348,7 +349,6 @@ function renderDevicePicker() {
 function renderSidebar() {
   const navItems = [
     { id: "overview", icon: "dashboard", label: t("nav.overview") },
-    { id: "metrics", icon: "activity", label: t("nav.metrics") },
     { id: "timeline", icon: "clock", label: t("nav.timeline") },
     { id: "incidents", icon: "bell", label: t("nav.incidents"), badge: store.firingBadgeCount },
     { id: "agent", icon: "cpu", label: t("nav.agent") },
@@ -542,9 +542,6 @@ function renderCurrentView() {
   disposeCharts(root);
 
   switch (store.route) {
-    case "metrics":
-      renderMetricsView(root);
-      break;
     case "timeline":
       renderTimelineView(root);
       break;
@@ -558,6 +555,7 @@ function renderCurrentView() {
       renderPreferencesView(root);
       break;
     case "overview":
+    case "metrics":
     default:
       renderOverviewView(root);
       break;
@@ -667,10 +665,10 @@ function renderOverviewView(root) {
         alert: formatDurationSeconds(th.alert_after_seconds)
       })
     : "";
-
-  const rates = deriveNetworkRates(store.reports || []);
-  const latestRxRate = rates.rxPoints.length ? rates.rxPoints[rates.rxPoints.length - 1].value : null;
-  const latestTxRate = rates.txPoints.length ? rates.txPoints[rates.txPoints.length - 1].value : null;
+  const windows = ["15m", "1h", "6h", "24h", "7d"];
+  const win = store.reportsWindow || "15m";
+  const reports = store.reports || [];
+  const widgetsData = store.deviceWidgets || { layout: [], customized: false, catalog: [] };
 
   root.innerHTML = `
     <div class="page-stack">
@@ -687,11 +685,13 @@ function renderOverviewView(root) {
           <p class="page-subtitle">${esc(safeT(`device.class.${dev.device_class}`, dev.device_class))} · ${esc(thText)}</p>
         </div>
         <div class="page-actions">
+          <div class="segmented" role="group" aria-label="${esc(t("metrics.range_label"))}">
+            ${windows.map((w) => `
+              <button type="button" class="segmented-btn ${win === w ? "is-active" : ""}" data-win="${w}">${w}</button>
+            `).join("")}
+          </div>
           <button type="button" class="btn btn-secondary btn-sm" id="copy-fp-btn">
             ${icon("copy", "icon-sm")}<span>${esc(t("overview.fingerprint"))}</span>
-          </button>
-          <button type="button" class="btn btn-secondary btn-sm" id="open-metrics-btn">
-            ${icon("activity", "icon-sm")}<span>${esc(t("overview.view_metrics"))}</span>
           </button>
         </div>
       </div>
@@ -704,45 +704,9 @@ function renderOverviewView(root) {
         <div class="panel empty-state">
           <p class="empty-desc">${esc(t("overview.awaiting_report"))}</p>
         </div>
-      ` : `
-        <div class="metric-grid">
-          <div class="panel metric-cell">
-            <span class="metric-label">${esc(t("overview.cpu"))}</span>
-            <span class="metric-value tabular">${esc(formatPercent(rep.cpu_percent))}</span>
-            <span class="metric-sub tabular">${String(dev.device_class || "").startsWith("android_") && rep.cpu_percent === undefined ? esc(t("overview.cpu_android_restricted")) : (rep.load_avg_1 !== undefined ? `${esc(t("overview.load"))}: ${formatNumber(rep.load_avg_1, 2)}` : "")}</span>
-          </div>
-          <div class="panel metric-cell">
-            <span class="metric-label">${esc(t("overview.memory"))}</span>
-            <span class="metric-value tabular">${esc(formatPercent(rep.memory_percent))}</span>
-          </div>
-          <div class="panel metric-cell">
-            <span class="metric-label">${esc(t("overview.disk"))}</span>
-            <span class="metric-value tabular">${esc(formatPercent(rep.disk_percent))}</span>
-            <span class="metric-sub tabular">${rep.disk_used_bytes !== undefined && rep.disk_total_bytes !== undefined ? `${formatBytes(rep.disk_used_bytes)} / ${formatBytes(rep.disk_total_bytes)}` : ""}</span>
-          </div>
-          <div class="panel metric-cell">
-            <span class="metric-label">${esc(t("overview.network"))}</span>
-            <span class="metric-value tabular">${latestRxRate !== null ? `${esc(formatRate(latestRxRate))}` : esc(t("overview.not_reported"))}</span>
-            <span class="metric-sub tabular">${rep.network_rx_bytes !== undefined ? esc(t("overview.network_total", { rx: formatBytes(rep.network_rx_bytes), tx: formatBytes(rep.network_tx_bytes) })) : ""}</span>
-          </div>
-          <div class="panel metric-cell">
-            <span class="metric-label">${esc(t("overview.uptime"))}</span>
-            <span class="metric-value tabular">${esc(formatDurationSeconds(rep.uptime_seconds))}</span>
-          </div>
-          ${rep.battery_percent !== undefined ? `
-            <div class="panel metric-cell">
-              <span class="metric-label">${esc(t("overview.battery"))}</span>
-              <span class="metric-value tabular">${esc(formatPercent(rep.battery_percent))}</span>
-            </div>
-          ` : ""}
-        </div>
+      ` : ""}
 
-        <h2 class="section-title">${esc(t("overview.recent_charts"))}</h2>
-        <div class="charts-grid">
-          <div id="ov-chart-cpu"></div>
-          <div id="ov-chart-mem"></div>
-        </div>
-      `}
+      <div id="desktop-widgets-host"></div>
 
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
         <h2 class="section-title">${esc(t("overview.recent_timeline"))}</h2>
@@ -750,76 +714,6 @@ function renderOverviewView(root) {
       </div>
       <div class="panel">
         ${renderTimelineList(store.timeline || [])}
-      </div>
-    </div>
-  `;
-
-  document.getElementById("copy-fp-btn")?.addEventListener("click", async () => {
-    if (await copyText(dev.fingerprint || "")) {
-      showToast(t("overview.copied"), "success");
-    }
-  });
-  document.getElementById("open-metrics-btn")?.addEventListener("click", () => setRoute("metrics"));
-  document.getElementById("open-timeline-btn")?.addEventListener("click", () => setRoute("timeline"));
-
-  if (rep) {
-    const reports = store.reports || [];
-    const ts = (r) => r.ingested_at || r.collected_at;
-    renderTimeSeriesChart(document.getElementById("ov-chart-cpu"), {
-      title: t("overview.cpu"),
-      series: [{ name: "CPU", color: "var(--accent)", points: reports.filter((r) => typeof r.cpu_percent === "number").map((r) => ({ at: ts(r), value: r.cpu_percent })) }],
-      formatValue: (v) => `${formatNumber(v, 1)}%`,
-      yMin: 0,
-      yMax: 100
-    });
-    renderTimeSeriesChart(document.getElementById("ov-chart-mem"), {
-      title: t("overview.memory"),
-      series: [{ name: "Memory", color: "var(--accent)", points: reports.filter((r) => typeof r.memory_percent === "number").map((r) => ({ at: ts(r), value: r.memory_percent })) }],
-      formatValue: (v) => `${formatNumber(v, 1)}%`,
-      yMin: 0,
-      yMax: 100
-    });
-  }
-}
-
-function renderMetricsView(root) {
-  if (!store.selectedDeviceId) {
-    root.innerHTML = `
-      <div class="panel empty-state">
-        <h2 class="empty-title">${esc(t("metrics.pick_device"))}</h2>
-        <p class="empty-desc">${esc(t("metrics.pick_device_desc"))}</p>
-      </div>
-    `;
-    return;
-  }
-  const windows = ["15m", "1h", "6h", "24h", "7d"];
-  const reports = store.reports || [];
-  const ts = (r) => r.ingested_at || r.collected_at;
-  const rates = deriveNetworkRates(reports);
-  const hasBattery = reports.some((r) => typeof r.battery_percent === "number");
-  const hasLoad = reports.some((r) => typeof r.load_avg_1 === "number");
-
-  root.innerHTML = `
-    <div class="page-stack">
-      <div class="page-head">
-        <div>
-          <h1 class="page-title">${esc(t("metrics.title"))}</h1>
-          <p class="page-subtitle">${esc(t("metrics.samples", { count: reports.length }))}</p>
-        </div>
-        <div class="segmented" role="group" aria-label="${esc(t("metrics.range_label"))}">
-          ${windows.map((w) => `
-            <button type="button" class="segmented-btn ${store.reportsWindow === w ? "is-active" : ""}" data-win="${w}">${w}</button>
-          `).join("")}
-        </div>
-      </div>
-
-      <div class="charts-grid">
-        <div id="m-chart-cpu"></div>
-        <div id="m-chart-mem"></div>
-        <div id="m-chart-disk"></div>
-        <div id="m-chart-net"></div>
-        ${hasLoad ? `<div id="m-chart-load"></div>` : ""}
-        ${hasBattery ? `<div id="m-chart-batt"></div>` : ""}
       </div>
     </div>
   `;
@@ -833,52 +727,16 @@ function renderMetricsView(root) {
     });
   });
 
-  renderTimeSeriesChart(document.getElementById("m-chart-cpu"), {
-    title: t("overview.cpu"),
-    series: [{ name: "CPU", color: "var(--accent)", points: reports.filter((r) => typeof r.cpu_percent === "number").map((r) => ({ at: ts(r), value: r.cpu_percent })) }],
-    formatValue: (v) => `${formatNumber(v, 1)}%`,
-    yMin: 0,
-    yMax: 100
+  document.getElementById("copy-fp-btn")?.addEventListener("click", async () => {
+    if (await copyText(dev.fingerprint || "")) {
+      showToast(t("overview.copied"), "success");
+    }
   });
-  renderTimeSeriesChart(document.getElementById("m-chart-mem"), {
-    title: t("overview.memory"),
-    series: [{ name: "Memory", color: "var(--accent)", points: reports.filter((r) => typeof r.memory_percent === "number").map((r) => ({ at: ts(r), value: r.memory_percent })) }],
-    formatValue: (v) => `${formatNumber(v, 1)}%`,
-    yMin: 0,
-    yMax: 100
-  });
-  renderTimeSeriesChart(document.getElementById("m-chart-disk"), {
-    title: t("overview.disk"),
-    series: [{ name: "Disk", color: "var(--accent)", points: reports.filter((r) => typeof r.disk_percent === "number").map((r) => ({ at: ts(r), value: r.disk_percent })) }],
-    formatValue: (v) => `${formatNumber(v, 1)}%`,
-    yMin: 0,
-    yMax: 100
-  });
-  renderTimeSeriesChart(document.getElementById("m-chart-net"), {
-    title: t("overview.network"),
-    series: [
-      { name: t("metrics.rx"), color: "var(--accent)", points: rates.rxPoints },
-      { name: t("metrics.tx"), color: "var(--chart-secondary)", points: rates.txPoints }
-    ],
-    formatValue: (v) => formatRate(v),
-    yMin: 0
-  });
-  if (hasLoad) {
-    renderTimeSeriesChart(document.getElementById("m-chart-load"), {
-      title: t("overview.load"),
-      series: [{ name: "Load", color: "var(--accent)", points: reports.filter((r) => typeof r.load_avg_1 === "number").map((r) => ({ at: ts(r), value: r.load_avg_1 })) }],
-      formatValue: (v) => formatNumber(v, 2),
-      yMin: 0
-    });
-  }
-  if (hasBattery) {
-    renderTimeSeriesChart(document.getElementById("m-chart-batt"), {
-      title: t("overview.battery"),
-      series: [{ name: "Battery", color: "var(--accent)", points: reports.filter((r) => typeof r.battery_percent === "number").map((r) => ({ at: ts(r), value: r.battery_percent })) }],
-      formatValue: (v) => `${formatNumber(v, 1)}%`,
-      yMin: 0,
-      yMax: 100
-    });
+  document.getElementById("open-timeline-btn")?.addEventListener("click", () => setRoute("timeline"));
+
+  const host = document.getElementById("desktop-widgets-host");
+  if (host) {
+    renderWidgetsGrid(host, { dev, reports, widgetsData });
   }
 }
 

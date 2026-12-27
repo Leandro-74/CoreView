@@ -109,6 +109,12 @@ async fn get_device(id: String) -> Result<Value, ApiError> {
 }
 
 #[tauri::command]
+async fn get_device_widgets(id: String) -> Result<Value, ApiError> {
+    let (sess, tok) = require_active_session()?;
+    api_client::get_device_widgets(&sess.server_url, sess.allow_plaintext_http, &tok, &id).await
+}
+
+#[tauri::command]
 async fn get_device_reports(
     id: String,
     since: Option<String>,
@@ -293,6 +299,7 @@ pub fn run() {
             get_viewer_config,
             list_devices,
             get_device,
+            get_device_widgets,
             get_device_reports,
             get_device_timeline,
             list_incidents,
