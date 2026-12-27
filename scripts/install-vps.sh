@@ -27,6 +27,8 @@ TAILSCALE_SERVE=0
 CADDY_MODE=""          # "", "sslip", or "domain"
 CADDY_DOMAIN=""
 PUBLIC_IP=""
+GPG_KEY_FILE=""
+FORCE_LOCAL=0
 CONFIGURE_FIREWALL=0
 ENROLL_SELF=""         # "", "1", or "0"
 NO_START=0
@@ -160,6 +162,8 @@ Options:
   --version <vX.Y.Z>      Release tag to download (default: latest GitHub release)
   --repo <owner/repo>     GitHub repository (default: Leandro-74/CoreView)
   --download              Download from GitHub Releases even if binaries exist locally
+  --local                 Allow local bundle beside script without root-ownership check
+  --gpg-key <path>        Verify SHA256SUMS.asc against this GPG public key file
   --listen <addr>         Server listen address (default: 127.0.0.1:8080)
   --data-dir <dir>        SQLite data directory (default: /var/lib/coreview)
   --install-dir <dir>     Binary install directory (default: /usr/local/bin)
@@ -181,10 +185,31 @@ Options:
 EOF
 }
 
+is_single_line() {
+    case "$1" in
+        *$'\n'*|*$'\r'*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+is_trusted_local_dir() {
+    local dir="$1"
+    local info uid mode perm_tail
+    info="$(stat -Lc '%u %a' "$dir" 2>/dev/null || true)"
+    [ -n "$info" ] || return 1
+    uid="${info%% *}"
+    mode="${info##* }"
+    [ "$uid" -eq 0 ] || return 1
+    perm_tail="${mode#?}"
+    [ -z "$perm_tail" ] && perm_tail="$mode"
+    [ $(( 8#$mode & 8#022 )) -eq 0 ]
+}
+
 validate_abs_sandbox_dir() {
     local label="$1"
     local dir="$2"
     [ -n "$dir" ] || die "$label cannot be empty"
+    is_single_line "$dir" || die "$label must not contain newlines"
     case "$dir" in
         /) die "$label cannot be /" ;;
     esac
@@ -217,6 +242,7 @@ is_loopback_listen() {
 
 is_valid_ipv4() {
     local ip="$1"
+    is_single_line "$ip" || return 1
     if ! printf '%s' "$ip" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then
         return 1
     fi
@@ -237,6 +263,7 @@ is_valid_ipv4() {
 
 is_valid_domain() {
     local dom="$1"
+    is_single_line "$dom" || return 1
     printf '%s' "$dom" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$'
 }
 
@@ -275,6 +302,11 @@ while [ $# -gt 0 ]; do
             REPO="$2"; shift 2 ;;
         --download)
             FORCE_DOWNLOAD=1; shift ;;
+        --local)
+            FORCE_LOCAL=1; shift ;;
+        --gpg-key)
+            [ $# -ge 2 ] || die "--gpg-key needs a file path"
+            GPG_KEY_FILE="$2"; shift 2 ;;
         --listen)
             [ $# -ge 2 ] || die "--listen needs an argument"
             LISTEN="$2"; LISTEN_EXPLICIT=1; MODE_FLAG_SET=1; shift 2 ;;
@@ -318,17 +350,25 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -n "$VERSION" ]; then
+    is_single_line "$VERSION" || die "--version must be a single line"
     if ! printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
         die "--version must look like v0.2.1 (got '$VERSION')"
     fi
 fi
 
+is_single_line "$REPO" || die "--repo must be a single line"
 if ! printf '%s' "$REPO" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
     die "--repo must look like owner/repo (got '$REPO')"
 fi
 
+is_single_line "$LISTEN" || die "--listen must be a single line"
 if ! printf '%s' "$LISTEN" | grep -Eq '^[]A-Za-z0-9._:[-]+$'; then
     die "--listen contains invalid characters (got '$LISTEN')"
+fi
+
+if [ -n "$GPG_KEY_FILE" ]; then
+    is_single_line "$GPG_KEY_FILE" || die "--gpg-key path must be a single line"
+    [ -r "$GPG_KEY_FILE" ] || die "--gpg-key file not readable: $GPG_KEY_FILE"
 fi
 
 DATA_DIR="$(validate_abs_sandbox_dir "--data-dir" "$DATA_DIR")"
@@ -373,8 +413,12 @@ if [ "$FORCE_DOWNLOAD" -eq 0 ] &&
    [ -f "$SCRIPT_DIR/coreview-agent" ] &&
    [ -f "$SCRIPT_DIR/coreview.service" ] &&
    [ -f "$SCRIPT_DIR/server.env.example" ]; then
-    SOURCE_MODE="local"
-    SOURCE_DIR="$SCRIPT_DIR"
+    if [ "$FORCE_LOCAL" -eq 1 ] || is_trusted_local_dir "$SCRIPT_DIR"; then
+        SOURCE_MODE="local"
+        SOURCE_DIR="$SCRIPT_DIR"
+    else
+        warn "Ignoring untrusted local bundle directory '$SCRIPT_DIR' (not owned by root or writable by group/world); falling back to verified GitHub download (pass --local to override)."
+    fi
 fi
 
 RUN_WIZARD=0
@@ -430,6 +474,7 @@ run_interactive_wizard() {
     fi
 
     if [ "$skip_access_menu" -eq 0 ]; then
+        MODE_FLAG_SET=1
         while true; do
             step_header "Choose Access Mode"
             printf '    1) Public IP with automatic HTTPS (Caddy + sslip.io — no domain needed) %b[Recommended]%b\n' "${C_GREEN}" "${C_RESET}"
@@ -639,12 +684,23 @@ if [ "$SOURCE_MODE" = "download" ]; then
     curl -fsSL -o "$WORK/$ARCHIVE" "$BASE_URL/$ARCHIVE"
     curl -fsSL -o "$WORK/SHA256SUMS" "$BASE_URL/SHA256SUMS"
 
+    if [ -n "$GPG_KEY_FILE" ]; then
+        command -v gpg >/dev/null 2>&1 || fail "gpg is required when --gpg-key is specified"
+        curl -fsSL -o "$WORK/SHA256SUMS.asc" "$BASE_URL/SHA256SUMS.asc"
+        GNUPGHOME="$WORK/gnupg"
+        mkdir -p "$GNUPGHOME"
+        chmod 700 "$GNUPGHOME"
+        gpg --homedir "$GNUPGHOME" --batch --quiet --import "$GPG_KEY_FILE" || fail "failed to import GPG public key from $GPG_KEY_FILE"
+        gpg --homedir "$GNUPGHOME" --batch --verify "$WORK/SHA256SUMS.asc" "$WORK/SHA256SUMS" || fail "GPG signature verification failed for SHA256SUMS"
+        ok "Verified GPG signature for SHA256SUMS"
+    fi
+
     SUM_LINE="$(grep -E "[[:space:]](\./)?$ARCHIVE\$" "$WORK/SHA256SUMS" || true)"
     [ -n "$SUM_LINE" ] || fail "archive '$ARCHIVE' not listed in SHA256SUMS"
     (cd "$WORK" && printf '%s\n' "$SUM_LINE" | sha256sum -c -) || fail "SHA-256 verification failed for $ARCHIVE"
     ok "Verified SHA-256 checksum for $ARCHIVE"
 
-    tar -xzf "$WORK/$ARCHIVE" -C "$WORK"
+    tar --no-same-owner --no-same-permissions -xzf "$WORK/$ARCHIVE" -C "$WORK"
     SOURCE_DIR="$WORK/coreview-$VERSION-linux-$ARCH"
     for req in coreview coreview-agent coreview.service server.env.example; do
         [ -f "$SOURCE_DIR/$req" ] || fail "expected file missing from archive: $req"
@@ -668,18 +724,36 @@ upsert_env_flag() {
     local file="$1"
     local key="$2"
     local val="$3"
-    local tmp
-    tmp="$(mktemp)"
-    chmod 0600 "$tmp"
-    if grep -Eq "^#?[[:space:]]*${key}=" "$file"; then
-        sed -E "s|^#?[[:space:]]*${key}=.*|${key}=${val}|" "$file" > "$tmp"
-    else
-        cat "$file" > "$tmp"
-        printf '%s=%s\n' "$key" "$val" >> "$tmp"
-    fi
-    chown root:root "$tmp"
-    chmod 0600 "$tmp"
-    mv "$tmp" "$file"
+    local dir tmp
+    dir="$(dirname "$file")"
+    (
+        umask 077
+        tmp="$(mktemp "$dir/.server.env.XXXXXX")"
+        if grep -Eq "^#?[[:space:]]*${key}=" "$file"; then
+            sed -E "s|^#?[[:space:]]*${key}=.*|${key}=${val}|" "$file" > "$tmp"
+        else
+            cat "$file" > "$tmp"
+            printf '%s=%s\n' "$key" "$val" >> "$tmp"
+        fi
+        chown root:root "$tmp"
+        chmod 0600 "$tmp"
+        mv "$tmp" "$file"
+    )
+}
+
+unset_env_flag() {
+    local file="$1"
+    local key="$2"
+    local dir tmp
+    dir="$(dirname "$file")"
+    (
+        umask 077
+        tmp="$(mktemp "$dir/.server.env.XXXXXX")"
+        grep -Ev "^[[:space:]]*${key}=" "$file" > "$tmp" || true
+        chown root:root "$tmp"
+        chmod 0600 "$tmp"
+        mv "$tmp" "$file"
+    )
 }
 
 read_admin_token_from_env() {
@@ -730,6 +804,9 @@ ${CADDY_DOMAIN} {
 EOF
 
     if [ -f "$caddyfile" ]; then
+        local cf_mode cf_owner
+        cf_mode="$(stat -c '%a' "$caddyfile")"
+        cf_owner="$(stat -c '%u:%g' "$caddyfile")"
         if grep -q '^# BEGIN CoreView$' "$caddyfile" && grep -q '^# END CoreView$' "$caddyfile"; then
             local tmp_cf="$WORK/Caddyfile.new"
             awk -v blockfile="$block_file" '
@@ -745,19 +822,22 @@ EOF
                 }
                 !skip { print }
             ' "$caddyfile" > "$tmp_cf"
-            install -m 0644 -o root -g root "$tmp_cf" "$caddyfile"
+            install -m "$cf_mode" "$tmp_cf" "$caddyfile"
+            chown "$cf_owner" "$caddyfile"
         elif grep -q '/usr/share/caddy' "$caddyfile" && ! grep -q '^[^#[:space:]].*{' "$caddyfile" 2>/dev/null; then
             # Replace untouched default distro welcome stub cleanly after backing up
-            cp "$caddyfile" "/etc/caddy/Caddyfile.pre-coreview-$(date -u +%Y%m%dT%H%M%SZ).bak"
-            install -m 0644 -o root -g root "$block_file" "$caddyfile"
+            cp -p "$caddyfile" "/etc/caddy/Caddyfile.pre-coreview-$(date -u +%Y%m%dT%H%M%SZ).bak"
+            install -m "$cf_mode" "$block_file" "$caddyfile"
+            chown "$cf_owner" "$caddyfile"
         else
-            cp "$caddyfile" "/etc/caddy/Caddyfile.pre-coreview-$(date -u +%Y%m%dT%H%M%SZ).bak"
+            cp -p "$caddyfile" "/etc/caddy/Caddyfile.pre-coreview-$(date -u +%Y%m%dT%H%M%SZ).bak"
             {
                 cat "$caddyfile"
                 printf '\n'
                 cat "$block_file"
             } > "$WORK/Caddyfile.appended"
-            install -m 0644 -o root -g root "$WORK/Caddyfile.appended" "$caddyfile"
+            install -m "$cf_mode" "$WORK/Caddyfile.appended" "$caddyfile"
+            chown "$cf_owner" "$caddyfile"
         fi
     else
         install -m 0644 -o root -g root "$block_file" "$caddyfile"
@@ -886,7 +966,7 @@ if [ ! -f "$ENV_FILE" ]; then
     TOKEN="$(generate_admin_token)"
     (
         umask 077
-        tmp_env="$(mktemp)"
+        tmp_env="$(mktemp /etc/coreview/.server.env.XXXXXX)"
         {
             printf '# CoreView server environment (mode 0600 root:root).\n'
             printf 'COREVIEW_ADMIN_TOKEN=%s\n' "$TOKEN"
@@ -910,13 +990,27 @@ else
     info "Preserving existing $ENV_FILE..."
     chown root:root "$ENV_FILE"
     chmod 0600 "$ENV_FILE"
-    if [ "$BEHIND_TLS_PROXY" -eq 1 ]; then
-        upsert_env_flag "$ENV_FILE" "COREVIEW_COOKIE_SECURE" "1"
-        upsert_env_flag "$ENV_FILE" "COREVIEW_TRUST_FORWARDED_PROTO" "1"
+    if [ "$MODE_FLAG_SET" -eq 1 ]; then
+        if [ "$BEHIND_TLS_PROXY" -eq 1 ]; then
+            upsert_env_flag "$ENV_FILE" "COREVIEW_COOKIE_SECURE" "1"
+            upsert_env_flag "$ENV_FILE" "COREVIEW_TRUST_FORWARDED_PROTO" "1"
+        else
+            unset_env_flag "$ENV_FILE" "COREVIEW_COOKIE_SECURE"
+            unset_env_flag "$ENV_FILE" "COREVIEW_TRUST_FORWARDED_PROTO"
+        fi
+        if [ "$ALLOW_PLAINTEXT_HTTP" -eq 1 ]; then
+            upsert_env_flag "$ENV_FILE" "COREVIEW_ALLOW_PLAINTEXT_HTTP" "1"
+        else
+            unset_env_flag "$ENV_FILE" "COREVIEW_ALLOW_PLAINTEXT_HTTP"
+        fi
     fi
-    if [ "$ALLOW_PLAINTEXT_HTTP" -eq 1 ]; then
-        upsert_env_flag "$ENV_FILE" "COREVIEW_ALLOW_PLAINTEXT_HTTP" "1"
-    fi
+fi
+
+SERVER_WAS_ACTIVE=0
+if systemctl is-active --quiet coreview.service 2>/dev/null; then
+    SERVER_WAS_ACTIVE=1
+    info "Stopping coreview.service for upgrade..."
+    systemctl stop coreview.service
 fi
 
 if [ -f "$DATA_DIR/coreview.db" ] && [ -x "$INSTALL_DIR/coreview" ]; then
@@ -927,13 +1021,6 @@ if [ -f "$DATA_DIR/coreview.db" ] && [ -x "$INSTALL_DIR/coreview" ]; then
     "$INSTALL_DIR/coreview" backup -data-dir "$DATA_DIR" -out "$BACKUP_FILE"
     chown coreview:coreview "$BACKUP_FILE"
     chmod 0600 "$BACKUP_FILE"
-fi
-
-SERVER_WAS_ACTIVE=0
-if systemctl is-active --quiet coreview.service 2>/dev/null; then
-    SERVER_WAS_ACTIVE=1
-    info "Stopping coreview.service for upgrade..."
-    systemctl stop coreview.service
 fi
 
 AGENT_WAS_ACTIVE=0
@@ -1047,6 +1134,7 @@ fi
 if [ "$SERVER_WAS_ACTIVE" -eq 0 ]; then
     printf '\n'
     info "Open $ACCESS_INFO in your browser to create the first-run administrator account."
+    info "First-run setup requires COREVIEW_ADMIN_TOKEN from $ENV_FILE (e.g. 'sudo grep ^COREVIEW_ADMIN_TOKEN= $ENV_FILE')."
     if [ "$AGENT_STATUS" = "not enrolled" ]; then
         info "To monitor this VPS too, generate a pairing code in Settings -> Devices and run:"
         printf '    COREVIEW_ENROLL_CODE='\''<code>'\'' sudo -E %s/coreview-agent enroll -server https://<your-url> -data-dir /var/lib/coreview-agent\n' "$INSTALL_DIR"

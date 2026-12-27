@@ -11,6 +11,7 @@
 # SHA256SUMS file. With --sign KEYID, SHA256SUMS is additionally
 # detached-signed with GPG (armored) as SHA256SUMS.asc.
 set -euo pipefail
+umask 022
 
 VERSION=""
 SIGN_KEY=""

@@ -7,29 +7,58 @@ itself — never in a container.
 
 ## Verify downloads
 
-Every release ships `SHA256SUMS` next to the server/agent archives
-and `install-vps.sh`, plus `desktop-linux.sha256`,
-`desktop-windows.sha256`, and `android.sha256` alongside the desktop
-installers and Android APK:
+Every release ships a unified `SHA256SUMS` covering the server/agent
+archives, `install-vps.sh`, desktop installers, and Android APK (plus
+per-platform `desktop-linux.sha256`, `desktop-windows.sha256`, and
+`android.sha256`), along with SLSA/Sigstore build provenance attestations
+for all release files and the container image:
 
 ```bash
-sha256sum -c SHA256SUMS          # Linux/macOS
-Get-FileHash coreview-*.tar.gz   # Windows (compare manually)
+sha256sum -c --ignore-missing SHA256SUMS  # Linux/macOS
+Get-FileHash coreview-*.tar.gz            # Windows (compare manually)
+gh attestation verify coreview-vX.Y.Z-linux-amd64.tar.gz --repo Leandro-74/CoreView
+gh attestation verify oci://ghcr.io/leandro-74/coreview-server:vX.Y.Z --repo Leandro-74/CoreView
 ```
 
 Releases signed by the maintainer also include an armored detached
-GPG signature, `SHA256SUMS.asc`. Verify it with the maintainer's
-public key (fingerprint pinned in the release notes) before trusting
-the checksums:
+GPG signature, `SHA256SUMS.asc`. Import the maintainer's public GPG
+key (or verify against the pinned fingerprint below once published)
+before trusting `SHA256SUMS`:
 
 ```bash
 gpg --verify SHA256SUMS.asc SHA256SUMS
 ```
 
+When running the Linux VPS installer standalone, pass `--gpg-key` so
+it verifies `SHA256SUMS.asc` with GPG before verifying the archive
+checksum:
+
+```bash
+sudo ./install-vps.sh --gpg-key /path/to/coreview-release-key.asc
+```
+
+### Maintainer release signing configuration
+
+Tag builds (`.github/workflows/release.yml`) attest provenance
+automatically via GitHub OIDC. To enable unified GPG signing and
+release-signed Android APKs, configure these repository secrets and
+variables:
+
+| Name | Kind | Purpose |
+| --- | --- | --- |
+| `COREVIEW_GPG_PRIVATE_KEY` | Secret | Armored private GPG key (`gpg --export-secret-keys --armor`) used to sign unified `SHA256SUMS.asc` |
+| `COREVIEW_GPG_PASSPHRASE` | Secret | Optional passphrase for `COREVIEW_GPG_PRIVATE_KEY` (required when the signing key is passphrase-protected) |
+| `COREVIEW_GPG_KEY_ID` | Variable | Key ID or fingerprint to select with `gpg -u` |
+| `COREVIEW_ANDROID_KEYSTORE_B64` | Secret | Base64-encoded `.jks` keystore for Android release builds |
+| `COREVIEW_ANDROID_KEYSTORE_PASSWORD` | Secret | Keystore password |
+| `COREVIEW_ANDROID_KEY_ALIAS` | Secret | Signing key alias inside the keystore |
+| `COREVIEW_ANDROID_KEY_PASSWORD` | Secret | Signing key password |
+
 Windows binaries are not Authenticode-signed: SmartScreen may warn
 on first run. Download only from the official GitHub release and
-verify the checksums above; that trade-off stands until OS-specific
-signing is worth its cost.
+verify `SHA256SUMS`, `SHA256SUMS.asc`, or `gh attestation verify`
+above; that trade-off stands until OS-specific signing is worth its
+cost.
 
 There is **no auto-update** by design: take a backup (below), swap
 the binaries, and restart the service manually. A compromised
@@ -96,7 +125,9 @@ sudo journalctl -u coreview -f
 ```
 
 Then open `http://127.0.0.1:8080` locally or through an SSH tunnel
-for first-run account setup. Behind a TLS proxy set
+for first-run account setup. Creating the first administrator account in
+the web UI requires pasting `COREVIEW_ADMIN_TOKEN` from
+`/etc/coreview/server.env`. Behind a TLS proxy set
 `COREVIEW_COOKIE_SECURE=1` (or trusted forwarded-proto handling) in
 `server.env` so dashboard session cookies carry the `Secure` flag.
 

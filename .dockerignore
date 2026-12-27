@@ -9,3 +9,5 @@ data
 .env
 .env.*
 !.env.example
+server.env
+**/server.env

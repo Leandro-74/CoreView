@@ -15,6 +15,13 @@ ProtectSystem=strict
 ReadWritePaths=/var/lib/coreview
 ProtectHome=true
 PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
 NoNewPrivileges=true
 UMask=0027
 

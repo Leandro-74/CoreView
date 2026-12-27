@@ -6,28 +6,38 @@ on:
       - "v*"
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   artifacts:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - name: Build release artifacts
-        env:
-          COREVIEW_GPG_PRIVATE_KEY: ${{ secrets.COREVIEW_GPG_PRIVATE_KEY }}
-          COREVIEW_GPG_KEY_ID: ${{ vars.COREVIEW_GPG_KEY_ID }}
-        run: |
-          SIGN_ARGS=""
-          if [ -n "$COREVIEW_GPG_PRIVATE_KEY" ] && [ -n "$COREVIEW_GPG_KEY_ID" ]; then
-            echo "$COREVIEW_GPG_PRIVATE_KEY" | gpg --batch --import
-            SIGN_ARGS="--sign $COREVIEW_GPG_KEY_ID"
-          fi
-          scripts/release.sh "$GITHUB_REF_NAME" $SIGN_ARGS
+        run: scripts/release.sh "$GITHUB_REF_NAME"
+      - name: Attest Go release provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/${{ github.ref_name }}/*.tar.gz
+            dist/${{ github.ref_name }}/install-vps.sh
+      - name: Upload Go assets for unified signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-go-assets
+          path: |
+            dist/${{ github.ref_name }}/*.tar.gz
+            dist/${{ github.ref_name }}/install-vps.sh
+          if-no-files-found: error
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -39,10 +49,19 @@ jobs:
           fi
 
   docker:
+    needs: [artifacts]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Build and push Docker image
+        id: docker-push
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker build -f packaging/docker/Dockerfile --build-arg VERSION="$GITHUB_REF_NAME" \
@@ -50,9 +69,20 @@ jobs:
             -t ghcr.io/leandro-74/coreview-server:latest .
           docker push "ghcr.io/leandro-74/coreview-server:$GITHUB_REF_NAME"
           docker push ghcr.io/leandro-74/coreview-server:latest
+          DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "ghcr.io/leandro-74/coreview-server:$GITHUB_REF_NAME" | awk -F@ '{print $2}')"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Attest Docker image provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/leandro-74/coreview-server
+          subject-digest: ${{ steps.docker-push.outputs.digest }}
 
   desktop:
     needs: [artifacts]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -70,6 +100,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -99,10 +131,8 @@ jobs:
           NO_STRIP: "true"
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: npx --yes @tauri-apps/cli@2 build --config tauri.release.conf.json --bundles "${{ matrix.bundles }}"
-      - name: Stage and upload desktop installers
+      - name: Stage desktop installers
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p release-out
           find apps/desktop/src-tauri/target/release/bundle -type f \
@@ -112,6 +142,21 @@ jobs:
             echo "no desktop installer bundles produced" >&2
             exit 1
           fi
+      - name: Attest desktop installer provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release-out/*
+      - name: Upload desktop assets for unified signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-desktop-${{ matrix.platform }}
+          path: release-out/*
+          if-no-files-found: error
+      - name: Upload desktop installers to GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           (cd release-out && sha256sum * > "../desktop-${{ matrix.platform }}.sha256")
           mv "desktop-${{ matrix.platform }}.sha256" release-out/
           gh release upload "$GITHUB_REF_NAME" release-out/* --clobber
@@ -119,8 +164,14 @@ jobs:
   android:
     needs: [artifacts]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -128,6 +179,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+      - name: Run Android unit tests
+        run: gradle -p android --max-workers=4 testDebugUnitTest
       - name: Build Android APK
         env:
           KEYSTORE_B64: ${{ secrets.COREVIEW_ANDROID_KEYSTORE_B64 }}
@@ -136,18 +189,82 @@ jobs:
           COREVIEW_ANDROID_KEY_PASSWORD: ${{ secrets.COREVIEW_ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p release-out
+          cleanup() {
+            rm -f "$RUNNER_TEMP/release.jks"
+          }
+          trap cleanup EXIT
           if [ -n "$KEYSTORE_B64" ] && [ -n "$COREVIEW_ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$COREVIEW_ANDROID_KEY_ALIAS" ] && [ -n "$COREVIEW_ANDROID_KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            (
+              umask 077
+              printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            )
             export COREVIEW_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
-            gradle -p android --max-workers=4 testDebugUnitTest assembleRelease
+            gradle -p android --max-workers=4 assembleRelease
             cp android/app/build/outputs/apk/release/app-release.apk "release-out/coreview-$GITHUB_REF_NAME-android.apk"
           else
-            gradle -p android --max-workers=4 testDebugUnitTest assembleDebug
+            gradle -p android --max-workers=4 assembleDebug
             cp android/app/build/outputs/apk/debug/app-debug.apk "release-out/coreview-$GITHUB_REF_NAME-android-debug.apk"
           fi
-          (cd release-out && sha256sum * > ../android.sha256)
-          mv android.sha256 release-out/
-      - name: Upload Android APK
+      - name: Attest Android APK provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release-out/*.apk
+      - name: Upload Android APK for unified signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: release-out/*.apk
+          if-no-files-found: error
+      - name: Upload Android APK to GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" release-out/* --clobber
+        run: |
+          (cd release-out && sha256sum *.apk > ../android.sha256)
+          mv android.sha256 release-out/
+          gh release upload "$GITHUB_REF_NAME" release-out/* --clobber
+
+  sign:
+    needs: [artifacts, desktop, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release assets
+        uses: actions/download-artifact@v4
+        with:
+          path: all-assets
+          merge-multiple: true
+      - name: Generate unified SHA256SUMS and optional GPG signature
+        env:
+          COREVIEW_GPG_PRIVATE_KEY: ${{ secrets.COREVIEW_GPG_PRIVATE_KEY }}
+          COREVIEW_GPG_PASSPHRASE: ${{ secrets.COREVIEW_GPG_PASSPHRASE }}
+          COREVIEW_GPG_KEY_ID: ${{ vars.COREVIEW_GPG_KEY_ID }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          (
+            cd all-assets
+            LC_ALL=C ls -1 | sort | while IFS= read -r f; do
+              sha256sum "$f"
+            done > ../SHA256SUMS
+          )
+          UPLOAD_FILES=(SHA256SUMS)
+          if [ -n "$COREVIEW_GPG_PRIVATE_KEY" ]; then
+            GNUPGHOME="$(mktemp -d)"
+            chmod 700 "$GNUPGHOME"
+            export GNUPGHOME
+            trap 'rm -rf "$GNUPGHOME"' EXIT
+            printf '%s\n' "$COREVIEW_GPG_PRIVATE_KEY" | gpg --batch --quiet --import
+            SIGN_ARGS=(--batch --yes --armor --detach-sign)
+            if [ -n "$COREVIEW_GPG_KEY_ID" ]; then
+              SIGN_ARGS+=(-u "$COREVIEW_GPG_KEY_ID")
+            fi
+            if [ -n "$COREVIEW_GPG_PASSPHRASE" ]; then
+              printf '%s' "$COREVIEW_GPG_PASSPHRASE" | \
+                gpg "${SIGN_ARGS[@]}" --pinentry-mode loopback --passphrase-fd 0 -o SHA256SUMS.asc SHA256SUMS
+            else
+              gpg "${SIGN_ARGS[@]}" -o SHA256SUMS.asc SHA256SUMS
+            fi
+            gpg --verify SHA256SUMS.asc SHA256SUMS
+            UPLOAD_FILES+=(SHA256SUMS.asc)
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${UPLOAD_FILES[@]}" --clobber
