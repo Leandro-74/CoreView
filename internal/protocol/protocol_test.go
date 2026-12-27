@@ -10,8 +10,20 @@ import (
 
 func f64(v float64) *float64 { return &v }
 
+func u64(v uint64) *uint64 { return &v }
+
 func TestReportValidation(t *testing.T) {
-	good := Report{BootID: "b1", AgentStartID: "a1", Seq: 1, CPUPercent: f64(12.5)}
+	good := Report{
+		BootID: "b1", AgentStartID: "a1", Seq: 1,
+		CPUPercent: f64(12.5), CPUPerCorePercent: []float64{10, 15},
+		CPUTempC: f64(54.2), CPUPowerW: f64(28.5), CPUFreqMHz: f64(3600),
+		GPUs: []GPUStats{{
+			Index: 0, Name: "RTX 4070", Vendor: "nvidia",
+			UtilPercent: f64(35), PowerW: f64(90), FreqMHz: f64(1950),
+			VRAMUsedBytes: u64(2 << 30), VRAMTotalBytes: u64(12 << 30),
+			VRAMPercent: f64(16.7), TempC: f64(52),
+		}},
+	}
 	if err := ValidateReport(good); err != nil {
 		t.Fatalf("valid report rejected: %v", err)
 	}
@@ -39,6 +51,36 @@ func TestReportValidation(t *testing.T) {
 	bad.CPUPercent = f64(math.Inf(-1))
 	if err := ValidateReport(bad); err == nil {
 		t.Fatal("cpu -Inf accepted")
+	}
+	bad = good
+	bad.CPUPerCorePercent = []float64{10, 101}
+	if err := ValidateReport(bad); err == nil {
+		t.Fatal("per-core > 100 accepted")
+	}
+	bad = good
+	bad.CPUTempC = f64(250)
+	if err := ValidateReport(bad); err == nil {
+		t.Fatal("cpu_temp_c > 200 accepted")
+	}
+	bad = good
+	bad.CPUPowerW = f64(-1)
+	if err := ValidateReport(bad); err == nil {
+		t.Fatal("cpu_power_w < 0 accepted")
+	}
+	bad = good
+	bad.CPUFreqMHz = f64(60000)
+	if err := ValidateReport(bad); err == nil {
+		t.Fatal("cpu_freq_mhz > 50000 accepted")
+	}
+	bad = good
+	bad.GPUs = []GPUStats{{Index: -1}}
+	if err := ValidateReport(bad); err == nil {
+		t.Fatal("negative gpu index accepted")
+	}
+	bad = good
+	bad.GPUs = []GPUStats{{Index: 0, VRAMUsedBytes: u64(100), VRAMTotalBytes: u64(50)}}
+	if err := ValidateReport(bad); err == nil {
+		t.Fatal("vram_used > vram_total accepted")
 	}
 }
 

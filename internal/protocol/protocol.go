@@ -48,6 +48,20 @@ var (
 	ErrStaleTimestamp  = errors.New("stale timestamp")
 )
 
+// GPUStats holds health telemetry for a single GPU adapter.
+type GPUStats struct {
+	Index          int      `json:"index"`
+	Name           string   `json:"name,omitempty"`
+	Vendor         string   `json:"vendor,omitempty"`
+	UtilPercent    *float64 `json:"util_percent,omitempty"`
+	PowerW         *float64 `json:"power_w,omitempty"`
+	FreqMHz        *float64 `json:"freq_mhz,omitempty"`
+	VRAMUsedBytes  *uint64  `json:"vram_used_bytes,omitempty"`
+	VRAMTotalBytes *uint64  `json:"vram_total_bytes,omitempty"`
+	VRAMPercent    *float64 `json:"vram_percent,omitempty"`
+	TempC          *float64 `json:"temp_c,omitempty"`
+}
+
 // Report is one telemetry batch from an agent. Pointer fields are
 // metrics that may not exist on every device; absent is not zero.
 type Report struct {
@@ -57,15 +71,27 @@ type Report struct {
 	CollectedAt  time.Time `json:"collected_at"`
 	UptimeSecs   uint64    `json:"uptime_seconds"`
 
-	CPUPercent     *float64 `json:"cpu_percent,omitempty"`
-	MemoryPercent  *float64 `json:"memory_percent,omitempty"`
-	DiskPercent    *float64 `json:"disk_percent,omitempty"`
-	DiskTotalBytes *uint64  `json:"disk_total_bytes,omitempty"`
-	DiskUsedBytes  *uint64  `json:"disk_used_bytes,omitempty"`
-	NetworkRxBytes *uint64  `json:"network_rx_bytes,omitempty"`
-	NetworkTxBytes *uint64  `json:"network_tx_bytes,omitempty"`
-	BatteryPercent *float64 `json:"battery_percent,omitempty"`
-	LoadAvg1       *float64 `json:"load_avg_1,omitempty"`
+	CPUPercent        *float64   `json:"cpu_percent,omitempty"`
+	CPUPerCorePercent []float64  `json:"cpu_per_core_percent,omitempty"`
+	CPUTempC          *float64   `json:"cpu_temp_c,omitempty"`
+	CPUPowerW         *float64   `json:"cpu_power_w,omitempty"`
+	CPUFreqMHz        *float64   `json:"cpu_freq_mhz,omitempty"`
+	MemoryPercent     *float64   `json:"memory_percent,omitempty"`
+	DiskPercent       *float64   `json:"disk_percent,omitempty"`
+	DiskTotalBytes    *uint64    `json:"disk_total_bytes,omitempty"`
+	DiskUsedBytes     *uint64    `json:"disk_used_bytes,omitempty"`
+	NetworkRxBytes    *uint64    `json:"network_rx_bytes,omitempty"`
+	NetworkTxBytes    *uint64    `json:"network_tx_bytes,omitempty"`
+	BatteryPercent    *float64   `json:"battery_percent,omitempty"`
+	LoadAvg1          *float64   `json:"load_avg_1,omitempty"`
+	GPUs              []GPUStats `json:"gpus,omitempty"`
+}
+
+func validFloatRange(p *float64, min, max float64) bool {
+	if p == nil {
+		return true
+	}
+	return !math.IsNaN(*p) && !math.IsInf(*p, 0) && *p >= min && *p <= max
 }
 
 func ValidateReport(r Report) error {
@@ -93,8 +119,46 @@ func ValidateReport(r Report) error {
 			return fmt.Errorf("%w: %s out of range", ErrInvalidReport, name)
 		}
 	}
+	if len(r.CPUPerCorePercent) > 512 {
+		return fmt.Errorf("%w: cpu_per_core_percent too many entries", ErrInvalidReport)
+	}
+	for i, v := range r.CPUPerCorePercent {
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 100 {
+			return fmt.Errorf("%w: cpu_per_core_percent[%d] out of range", ErrInvalidReport, i)
+		}
+	}
+	if !validFloatRange(r.CPUTempC, -100, 200) {
+		return fmt.Errorf("%w: cpu_temp_c out of range", ErrInvalidReport)
+	}
+	if !validFloatRange(r.CPUPowerW, 0, 10000) {
+		return fmt.Errorf("%w: cpu_power_w out of range", ErrInvalidReport)
+	}
+	if !validFloatRange(r.CPUFreqMHz, 0, 50000) {
+		return fmt.Errorf("%w: cpu_freq_mhz out of range", ErrInvalidReport)
+	}
 	if r.DiskTotalBytes != nil && r.DiskUsedBytes != nil && *r.DiskUsedBytes > *r.DiskTotalBytes {
 		return fmt.Errorf("%w: disk_used_bytes > disk_total_bytes", ErrInvalidReport)
+	}
+	if len(r.GPUs) > 16 {
+		return fmt.Errorf("%w: gpus too many entries", ErrInvalidReport)
+	}
+	for i, g := range r.GPUs {
+		if g.Index < 0 {
+			return fmt.Errorf("%w: gpus[%d].index out of range", ErrInvalidReport, i)
+		}
+		if len(g.Name) > MaxDeviceNameLength || len(g.Vendor) > 64 {
+			return fmt.Errorf("%w: gpus[%d] metadata too long", ErrInvalidReport, i)
+		}
+		if !validFloatRange(g.UtilPercent, 0, 100) ||
+			!validFloatRange(g.VRAMPercent, 0, 100) ||
+			!validFloatRange(g.PowerW, 0, 10000) ||
+			!validFloatRange(g.FreqMHz, 0, 50000) ||
+			!validFloatRange(g.TempC, -100, 200) {
+			return fmt.Errorf("%w: gpus[%d] metric out of range", ErrInvalidReport, i)
+		}
+		if g.VRAMTotalBytes != nil && g.VRAMUsedBytes != nil && *g.VRAMUsedBytes > *g.VRAMTotalBytes {
+			return fmt.Errorf("%w: gpus[%d] vram_used_bytes > vram_total_bytes", ErrInvalidReport, i)
+		}
 	}
 	return nil
 }
