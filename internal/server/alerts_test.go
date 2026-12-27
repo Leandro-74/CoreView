@@ -501,4 +501,46 @@ func TestAlertReviewFixes(t *testing.T) {
 			t.Fatal("stale metric on unresponsive device unexpectedly opened an incident")
 		}
 	})
+
+	t.Run("cpu_temp_c and gpu.0.temp_c alert evaluation", func(t *testing.T) {
+		srv, ts, st := setupWithClock(t, func() time.Time { return base })
+		dev, _, _ := enrollAgent(t, ts, createCode(t, ts), "gpu-host")
+		cpuTempRule, err := st.CreateRule(store.Rule{
+			Name: "cpu-hot", DeviceID: dev, Type: store.RuleTypeMetricThreshold,
+			Metric: "cpu_temp_c", Operator: "gte", Threshold: 85,
+			Severity: store.SeverityWarning, ForSeconds: 0,
+			RepeatIntervalSeconds: 3600, Enabled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gpuTempRule, err := st.CreateRule(store.Rule{
+			Name: "gpu-hot", DeviceID: dev, Type: store.RuleTypeMetricThreshold,
+			Metric: "gpu.0.temp_c", Operator: "gt", Threshold: 80,
+			Severity: store.SeverityCritical, ForSeconds: 0,
+			RepeatIntervalSeconds: 3600, Enabled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cTemp := 88.0
+		gTemp := 84.0
+		r := protocol.Report{
+			BootID: "b1", AgentStartID: "a1", Seq: 1, CollectedAt: base, UptimeSecs: 10,
+			CPUTempC: &cTemp,
+			GPUs:     []protocol.GPUStats{{Index: 0, TempC: &gTemp}},
+		}
+		if _, err := st.InsertReport(dev, r, base); err != nil {
+			t.Fatal(err)
+		}
+		if err := srv.EvaluateAlerts(base); err != nil {
+			t.Fatal(err)
+		}
+		if _, found, _ := st.GetActiveIncident(incidentFingerprint(cpuTempRule, dev, "cpu_temp_c")); !found {
+			t.Fatal("cpu_temp_c rule did not fire")
+		}
+		if _, found, _ := st.GetActiveIncident(incidentFingerprint(gpuTempRule, dev, "gpu.0.temp_c")); !found {
+			t.Fatal("gpu.0.temp_c rule did not fire")
+		}
+	})
 }

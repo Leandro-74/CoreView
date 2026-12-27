@@ -2,9 +2,12 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"time"
+
+	"coreview/internal/protocol"
 )
 
 // scanReportRows scans report rows in query order.
@@ -17,9 +20,12 @@ func scanReportRows(rows *sql.Rows) ([]ReportRow, error) {
 		var cpu, mem, diskP sql.NullFloat64
 		var dTotal, dUsed, rx, tx sql.NullInt64
 		var batt, load sql.NullFloat64
+		var cpuTemp, cpuPower, cpuFreq sql.NullFloat64
+		var perCoreJSON, gpusJSON sql.NullString
 		if err := rows.Scan(&ingestedAt, &rr.Report.BootID, &rr.Report.AgentStartID,
 			&rr.Report.Seq, &collectedAt, &rr.Report.UptimeSecs, &cpu, &mem, &diskP,
-			&dTotal, &dUsed, &rx, &tx, &batt, &load); err != nil {
+			&dTotal, &dUsed, &rx, &tx, &batt, &load,
+			&cpuTemp, &cpuPower, &cpuFreq, &perCoreJSON, &gpusJSON); err != nil {
 			return nil, err
 		}
 		rr.IngestedAt, _ = time.Parse(time.RFC3339Nano, ingestedAt)
@@ -35,6 +41,21 @@ func scanReportRows(rows *sql.Rows) ([]ReportRow, error) {
 		rr.Report.DiskUsedBytes = nullUintPtr(dUsed)
 		rr.Report.NetworkRxBytes = nullUintPtr(rx)
 		rr.Report.NetworkTxBytes = nullUintPtr(tx)
+		rr.Report.CPUTempC = nullFloatPtr(cpuTemp)
+		rr.Report.CPUPowerW = nullFloatPtr(cpuPower)
+		rr.Report.CPUFreqMHz = nullFloatPtr(cpuFreq)
+		if perCoreJSON.Valid && perCoreJSON.String != "" {
+			var cores []float64
+			if err := json.Unmarshal([]byte(perCoreJSON.String), &cores); err == nil {
+				rr.Report.CPUPerCorePercent = cores
+			}
+		}
+		if gpusJSON.Valid && gpusJSON.String != "" {
+			var gpus []protocol.GPUStats
+			if err := json.Unmarshal([]byte(gpusJSON.String), &gpus); err == nil {
+				rr.Report.GPUs = gpus
+			}
+		}
 		out = append(out, rr)
 	}
 	if err := rows.Err(); err != nil {
@@ -45,7 +66,8 @@ func scanReportRows(rows *sql.Rows) ([]ReportRow, error) {
 
 const reportColumns = `ingested_at, boot_id, agent_start_id, seq, collected_at, uptime_seconds,
 	cpu_percent, memory_percent, disk_percent, disk_total_bytes, disk_used_bytes,
-	network_rx_bytes, network_tx_bytes, battery_percent, load_avg_1`
+	network_rx_bytes, network_tx_bytes, battery_percent, load_avg_1,
+	cpu_temp_c, cpu_power_w, cpu_freq_mhz, cpu_per_core_json, gpus_json`
 
 // ReportHistory returns stored raw reports in [from, to) by ingest
 // time, newest first unless asc is set. Raw tier only: after #7

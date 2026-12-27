@@ -8,6 +8,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -309,6 +310,20 @@ func (s *Store) migrate() error {
 	if err := s.addColumnIfMissing("sessions", "scope",
 		`ALTER TABLE sessions ADD COLUMN scope TEXT NOT NULL DEFAULT 'admin'`); err != nil {
 		return err
+	}
+	for _, col := range []struct {
+		name string
+		ddl  string
+	}{
+		{"cpu_temp_c", `ALTER TABLE reports ADD COLUMN cpu_temp_c REAL`},
+		{"cpu_power_w", `ALTER TABLE reports ADD COLUMN cpu_power_w REAL`},
+		{"cpu_freq_mhz", `ALTER TABLE reports ADD COLUMN cpu_freq_mhz REAL`},
+		{"cpu_per_core_json", `ALTER TABLE reports ADD COLUMN cpu_per_core_json TEXT`},
+		{"gpus_json", `ALTER TABLE reports ADD COLUMN gpus_json TEXT`},
+	} {
+		if err := s.addColumnIfMissing("reports", col.name, col.ddl); err != nil {
+			return err
+		}
 	}
 	_, err := s.db.Exec(
 		`INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)`,
@@ -629,20 +644,31 @@ func (s *Store) RevokeDevice(id string) error {
 // (device_id, boot_id, agent_start_id, seq). duplicate=true when the
 // exact sample was already stored.
 func (s *Store) InsertReport(deviceID string, r protocol.Report, ingestedAt time.Time) (duplicate bool, err error) {
+	perCoreJSON, err := marshalOptionalJSON(r.CPUPerCorePercent)
+	if err != nil {
+		return false, err
+	}
+	gpusJSON, err := marshalOptionalJSON(r.GPUs)
+	if err != nil {
+		return false, err
+	}
 	res, err := s.db.Exec(`
 		INSERT OR IGNORE INTO reports(
 			device_id, boot_id, agent_start_id, seq, collected_at, ingested_at,
 			uptime_seconds, cpu_percent, memory_percent, disk_percent,
 			disk_total_bytes, disk_used_bytes, network_rx_bytes, network_tx_bytes,
-			battery_percent, load_avg_1)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			battery_percent, load_avg_1,
+			cpu_temp_c, cpu_power_w, cpu_freq_mhz, cpu_per_core_json, gpus_json)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		deviceID, r.BootID, r.AgentStartID, int64(r.Seq),
 		sqlNullTime(r.CollectedAt), fmtTime(ingestedAt),
 		int64(r.UptimeSecs),
 		sqlNullFloat(r.CPUPercent), sqlNullFloat(r.MemoryPercent), sqlNullFloat(r.DiskPercent),
 		sqlNullUint(r.DiskTotalBytes), sqlNullUint(r.DiskUsedBytes),
 		sqlNullUint(r.NetworkRxBytes), sqlNullUint(r.NetworkTxBytes),
-		sqlNullFloat(r.BatteryPercent), sqlNullFloat(r.LoadAvg1))
+		sqlNullFloat(r.BatteryPercent), sqlNullFloat(r.LoadAvg1),
+		sqlNullFloat(r.CPUTempC), sqlNullFloat(r.CPUPowerW), sqlNullFloat(r.CPUFreqMHz),
+		perCoreJSON, gpusJSON)
 	if err != nil {
 		return false, err
 	}
@@ -651,44 +677,36 @@ func (s *Store) InsertReport(deviceID string, r protocol.Report, ingestedAt time
 }
 
 func (s *Store) LatestReport(deviceID string) (LatestReport, error) {
-	row := s.db.QueryRow(`
-		SELECT ingested_at, boot_id, agent_start_id, seq, collected_at, uptime_seconds,
-		       cpu_percent, memory_percent, disk_percent, disk_total_bytes, disk_used_bytes,
-		       network_rx_bytes, network_tx_bytes, battery_percent, load_avg_1
+	rows, err := s.db.Query(`
+		SELECT `+reportColumns+`
 		FROM reports WHERE device_id = ? ORDER BY ingested_at DESC, seq DESC LIMIT 1`, deviceID)
-	var (
-		lr             LatestReport
-		ingestedAt     string
-		collectedAt    sql.NullString
-		cpu, mem, disk sql.NullFloat64
-		dTotal, dUsed  sql.NullInt64
-		rx, tx         sql.NullInt64
-		batt, load     sql.NullFloat64
-	)
-	err := row.Scan(&ingestedAt, &lr.Report.BootID, &lr.Report.AgentStartID, &lr.Report.Seq,
-		&collectedAt, &lr.Report.UptimeSecs, &cpu, &mem, &disk, &dTotal, &dUsed, &rx, &tx, &batt, &load)
-	if err == sql.ErrNoRows {
-		return LatestReport{}, ErrNotFound
-	}
 	if err != nil {
 		return LatestReport{}, err
 	}
-	lr.DeviceID = deviceID
-	lr.IngestedAt, _ = time.Parse(time.RFC3339Nano, ingestedAt)
-	if collectedAt.Valid {
-		lr.Report.CollectedAt, _ = time.Parse(time.RFC3339Nano, collectedAt.String)
+	defer rows.Close()
+	list, err := scanReportRows(rows)
+	if err != nil {
+		return LatestReport{}, err
 	}
-	lr.Report.CPUPercent = nullFloatPtr(cpu)
-	lr.Report.MemoryPercent = nullFloatPtr(mem)
-	lr.Report.DiskPercent = nullFloatPtr(disk)
-	lr.Report.BatteryPercent = nullFloatPtr(batt)
-	lr.Report.LoadAvg1 = nullFloatPtr(load)
-	lr.Report.DiskTotalBytes = nullUintPtr(dTotal)
-	lr.Report.DiskUsedBytes = nullUintPtr(dUsed)
-	lr.Report.NetworkRxBytes = nullUintPtr(rx)
-	lr.Report.NetworkTxBytes = nullUintPtr(tx)
-	lr.Report.Seq = uint64(lr.Report.Seq)
-	return lr, nil
+	if len(list) == 0 {
+		return LatestReport{}, ErrNotFound
+	}
+	return LatestReport{
+		DeviceID:   deviceID,
+		IngestedAt: list[0].IngestedAt,
+		Report:     list[0].Report,
+	}, nil
+}
+
+func marshalOptionalJSON[T any](slice []T) (any, error) {
+	if len(slice) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(slice)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
 }
 
 func (s *Store) GetInterval() (int, error) {

@@ -106,44 +106,15 @@ func (s *Store) RecentReports(deviceID string, limit int) ([]ReportRow, error) {
 		limit = 16
 	}
 	rows, err := s.db.Query(`
-		SELECT ingested_at, boot_id, agent_start_id, seq, collected_at, uptime_seconds,
-		       cpu_percent, memory_percent, disk_percent, disk_total_bytes, disk_used_bytes,
-		       network_rx_bytes, network_tx_bytes, battery_percent, load_avg_1
+		SELECT `+reportColumns+`
 		FROM reports WHERE device_id = ?
 		ORDER BY ingested_at DESC, seq DESC LIMIT ?`, deviceID, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var desc []ReportRow
-	for rows.Next() {
-		var rr ReportRow
-		var ingestedAt string
-		var collectedAt sql.NullString
-		var cpu, mem, diskP sql.NullFloat64
-		var dTotal, dUsed, rx, tx sql.NullInt64
-		var batt, load sql.NullFloat64
-		if err := rows.Scan(&ingestedAt, &rr.Report.BootID, &rr.Report.AgentStartID,
-			&rr.Report.Seq, &collectedAt, &rr.Report.UptimeSecs, &cpu, &mem, &diskP,
-			&dTotal, &dUsed, &rx, &tx, &batt, &load); err != nil {
-			return nil, err
-		}
-		rr.IngestedAt, _ = time.Parse(time.RFC3339Nano, ingestedAt)
-		if collectedAt.Valid {
-			rr.Report.CollectedAt, _ = time.Parse(time.RFC3339Nano, collectedAt.String)
-		}
-		rr.Report.CPUPercent = nullFloatPtr(cpu)
-		rr.Report.MemoryPercent = nullFloatPtr(mem)
-		rr.Report.DiskPercent = nullFloatPtr(diskP)
-		rr.Report.BatteryPercent = nullFloatPtr(batt)
-		rr.Report.LoadAvg1 = nullFloatPtr(load)
-		rr.Report.DiskTotalBytes = nullUintPtr(dTotal)
-		rr.Report.DiskUsedBytes = nullUintPtr(dUsed)
-		rr.Report.NetworkRxBytes = nullUintPtr(rx)
-		rr.Report.NetworkTxBytes = nullUintPtr(tx)
-		desc = append(desc, rr)
-	}
-	if err := rows.Err(); err != nil {
+	desc, err := scanReportRows(rows)
+	if err != nil {
 		return nil, err
 	}
 	for i, j := 0, len(desc)-1; i < j; i, j = i+1, j-1 {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -123,6 +124,12 @@ func metricValue(rep *protocol.Report, metric string) *float64 {
 	switch metric {
 	case "cpu_percent":
 		return rep.CPUPercent
+	case "cpu_temp_c":
+		return rep.CPUTempC
+	case "cpu_power_w":
+		return rep.CPUPowerW
+	case "cpu_freq_mhz":
+		return rep.CPUFreqMHz
 	case "memory_percent":
 		return rep.MemoryPercent
 	case "disk_percent":
@@ -135,6 +142,31 @@ func metricValue(rep *protocol.Report, metric string) *float64 {
 		if rep.DiskUsedBytes != nil {
 			v := float64(*rep.DiskUsedBytes)
 			return &v
+		}
+	}
+	if strings.HasPrefix(metric, "gpu.") {
+		parts := strings.Split(metric, ".")
+		if len(parts) == 3 {
+			idx, err := strconv.Atoi(parts[1])
+			if err == nil && idx >= 0 {
+				for i := range rep.GPUs {
+					if rep.GPUs[i].Index != idx {
+						continue
+					}
+					switch parts[2] {
+					case "util_percent":
+						return rep.GPUs[i].UtilPercent
+					case "power_w":
+						return rep.GPUs[i].PowerW
+					case "freq_mhz":
+						return rep.GPUs[i].FreqMHz
+					case "vram_percent":
+						return rep.GPUs[i].VRAMPercent
+					case "temp_c":
+						return rep.GPUs[i].TempC
+					}
+				}
+			}
 		}
 	}
 	return nil

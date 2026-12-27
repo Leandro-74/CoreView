@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,11 +39,34 @@ var (
 	ErrInvalidIncidentAction = errors.New("invalid incident action")
 )
 
-// AlertMetricNames are the gauge metrics a threshold rule may use
-// (counters have no meaningful average/threshold semantics here).
+// AlertMetricNames are the fixed scalar gauge metrics a threshold rule may use.
 var AlertMetricNames = map[string]bool{
-	"cpu_percent": true, "memory_percent": true, "disk_percent": true,
+	"cpu_percent": true, "cpu_temp_c": true, "cpu_power_w": true, "cpu_freq_mhz": true,
+	"memory_percent": true, "disk_percent": true,
 	"disk_used_bytes": true, "battery_percent": true, "load_avg_1": true,
+}
+
+// ValidAlertMetric reports whether metric is a supported threshold metric
+// (fixed CPU/host scalar or gpu.<0..15>.<field>).
+func ValidAlertMetric(metric string) bool {
+	if AlertMetricNames[metric] {
+		return true
+	}
+	if strings.HasPrefix(metric, "gpu.") {
+		parts := strings.Split(metric, ".")
+		if len(parts) != 3 {
+			return false
+		}
+		idx, err := strconv.Atoi(parts[1])
+		if err != nil || idx < 0 || idx >= 16 {
+			return false
+		}
+		switch parts[2] {
+		case "util_percent", "power_w", "freq_mhz", "vram_percent", "temp_c":
+			return true
+		}
+	}
+	return false
 }
 
 func ValidSeverity(v string) bool {
@@ -97,7 +121,7 @@ func validateRule(r Rule) error {
 	case RuleTypeHeartbeatLoss:
 		return nil
 	case RuleTypeMetricThreshold:
-		if !AlertMetricNames[r.Metric] || !validOperator(r.Operator) {
+		if !ValidAlertMetric(r.Metric) || !validOperator(r.Operator) {
 			return ErrInvalidRule
 		}
 		return nil

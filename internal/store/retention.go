@@ -2,8 +2,11 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
+
+	"coreview/internal/protocol"
 )
 
 // Retention window defaults (ADR-0004 ranges made concrete for #7).
@@ -47,6 +50,9 @@ type rollupMetric struct {
 // uptime_seconds, and seq/boot fields are raw-tier only.
 var rollupMetrics = []rollupMetric{
 	{name: "cpu_percent", column: "cpu_percent"},
+	{name: "cpu_temp_c", column: "cpu_temp_c"},
+	{name: "cpu_power_w", column: "cpu_power_w"},
+	{name: "cpu_freq_mhz", column: "cpu_freq_mhz"},
 	{name: "memory_percent", column: "memory_percent"},
 	{name: "disk_percent", column: "disk_percent"},
 	{name: "disk_used_bytes", column: "disk_used_bytes"},
@@ -58,6 +64,7 @@ var rollupMetrics = []rollupMetric{
 
 type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
+	Query(query string, args ...any) (*sql.Rows, error)
 }
 
 // ingestedUnix extracts whole-second unix time from the stored
@@ -134,7 +141,116 @@ func recompute5m(ex execer, from, to time.Time) error {
 			return fmt.Errorf("rollup 5m metric %s: %w", m.name, err)
 		}
 	}
+	return recompute5mGPUs(ex, fromStr, toStr)
+}
+
+type rollupAccum struct {
+	deviceID    string
+	bucketStart int64
+	metric      string
+	count       int64
+	min         float64
+	max         float64
+	sum         float64
+	counter     bool
+}
+
+type rollupKey struct {
+	deviceID    string
+	bucketStart int64
+	metric      string
+}
+
+func addRollupSample(acc map[rollupKey]*rollupAccum, deviceID string, bucketStart int64, metric string, val float64, counter bool) {
+	k := rollupKey{deviceID: deviceID, bucketStart: bucketStart, metric: metric}
+	a, ok := acc[k]
+	if !ok {
+		acc[k] = &rollupAccum{
+			deviceID: deviceID, bucketStart: bucketStart, metric: metric,
+			count: 1, min: val, max: val, sum: val, counter: counter,
+		}
+		return
+	}
+	a.count++
+	if val < a.min {
+		a.min = val
+	}
+	if val > a.max {
+		a.max = val
+	}
+	if !counter {
+		a.sum += val
+	}
+}
+
+func flushRollupAccum(ex execer, acc map[rollupKey]*rollupAccum) error {
+	for _, a := range acc {
+		var sumArg any
+		if !a.counter {
+			sumArg = a.sum
+		}
+		if _, err := ex.Exec(`
+			INSERT INTO metric_rollups(
+				device_id, bucket_start, bucket_seconds, metric,
+				sample_count, min_value, max_value, sum_value)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+			a.deviceID, a.bucketStart, bucket5mSeconds, a.metric,
+			a.count, a.min, a.max, sumArg); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func recompute5mGPUs(ex execer, fromStr, toStr string) error {
+	rows, err := ex.Query(`
+		SELECT device_id, `+ingestedUnix+`, gpus_json
+		FROM reports
+		WHERE gpus_json IS NOT NULL AND gpus_json != ''
+		  AND ingested_at >= ? AND ingested_at < ?`, fromStr, toStr)
+	if err != nil {
+		return fmt.Errorf("query gpu rollups: %w", err)
+	}
+	defer rows.Close()
+
+	acc := make(map[rollupKey]*rollupAccum)
+	for rows.Next() {
+		var deviceID, gpusRaw string
+		var unixSec int64
+		if err := rows.Scan(&deviceID, &unixSec, &gpusRaw); err != nil {
+			return err
+		}
+		var gpus []protocol.GPUStats
+		if err := json.Unmarshal([]byte(gpusRaw), &gpus); err != nil {
+			continue
+		}
+		bucket := floorDiv(unixSec, bucket5mSeconds)
+		for _, g := range gpus {
+			if g.Index < 0 || g.Index >= 16 {
+				continue
+			}
+			prefix := fmt.Sprintf("gpu.%d.", g.Index)
+			if g.UtilPercent != nil {
+				addRollupSample(acc, deviceID, bucket, prefix+"util_percent", *g.UtilPercent, false)
+			}
+			if g.PowerW != nil {
+				addRollupSample(acc, deviceID, bucket, prefix+"power_w", *g.PowerW, false)
+			}
+			if g.FreqMHz != nil {
+				addRollupSample(acc, deviceID, bucket, prefix+"freq_mhz", *g.FreqMHz, false)
+			}
+			if g.VRAMPercent != nil {
+				addRollupSample(acc, deviceID, bucket, prefix+"vram_percent", *g.VRAMPercent, false)
+			}
+			if g.TempC != nil {
+				addRollupSample(acc, deviceID, bucket, prefix+"temp_c", *g.TempC, false)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return flushRollupAccum(ex, acc)
 }
 
 func recompute1h(ex execer, from, to time.Time) error {

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"coreview/internal/protocol"
 	"coreview/internal/store"
 )
 
@@ -39,21 +40,26 @@ type deviceStateView struct {
 }
 
 type reportView struct {
-	BootID       string    `json:"boot_id"`
-	AgentStartID string    `json:"agent_start_id"`
-	Seq          uint64    `json:"seq"`
-	CollectedAt  time.Time `json:"collected_at"`
-	IngestedAt   time.Time `json:"ingested_at"`
-	UptimeSecs   uint64    `json:"uptime_seconds"`
-	CPUPercent   *float64  `json:"cpu_percent,omitempty"`
-	MemPercent   *float64  `json:"memory_percent,omitempty"`
-	DiskPercent  *float64  `json:"disk_percent,omitempty"`
-	DiskTotal    *uint64   `json:"disk_total_bytes,omitempty"`
-	DiskUsed     *uint64   `json:"disk_used_bytes,omitempty"`
-	NetworkRx    *uint64   `json:"network_rx_bytes,omitempty"`
-	NetworkTx    *uint64   `json:"network_tx_bytes,omitempty"`
-	BatteryPct   *float64  `json:"battery_percent,omitempty"`
-	LoadAvg1     *float64  `json:"load_avg_1,omitempty"`
+	BootID            string              `json:"boot_id"`
+	AgentStartID      string              `json:"agent_start_id"`
+	Seq               uint64              `json:"seq"`
+	CollectedAt       time.Time           `json:"collected_at"`
+	IngestedAt        time.Time           `json:"ingested_at"`
+	UptimeSecs        uint64              `json:"uptime_seconds"`
+	CPUPercent        *float64            `json:"cpu_percent,omitempty"`
+	CPUPerCorePercent []float64           `json:"cpu_per_core_percent,omitempty"`
+	CPUTempC          *float64            `json:"cpu_temp_c,omitempty"`
+	CPUPowerW         *float64            `json:"cpu_power_w,omitempty"`
+	CPUFreqMHz        *float64            `json:"cpu_freq_mhz,omitempty"`
+	MemPercent        *float64            `json:"memory_percent,omitempty"`
+	DiskPercent       *float64            `json:"disk_percent,omitempty"`
+	DiskTotal         *uint64             `json:"disk_total_bytes,omitempty"`
+	DiskUsed          *uint64             `json:"disk_used_bytes,omitempty"`
+	NetworkRx         *uint64             `json:"network_rx_bytes,omitempty"`
+	NetworkTx         *uint64             `json:"network_tx_bytes,omitempty"`
+	BatteryPct        *float64            `json:"battery_percent,omitempty"`
+	LoadAvg1          *float64            `json:"load_avg_1,omitempty"`
+	GPUs              []protocol.GPUStats `json:"gpus,omitempty"`
 }
 
 func toReportView(rr store.ReportRow) reportView {
@@ -62,10 +68,13 @@ func toReportView(rr store.ReportRow) reportView {
 		BootID: r.BootID, AgentStartID: r.AgentStartID, Seq: r.Seq,
 		CollectedAt: r.CollectedAt, IngestedAt: rr.IngestedAt,
 		UptimeSecs: r.UptimeSecs, CPUPercent: r.CPUPercent,
+		CPUPerCorePercent: r.CPUPerCorePercent,
+		CPUTempC: r.CPUTempC, CPUPowerW: r.CPUPowerW, CPUFreqMHz: r.CPUFreqMHz,
 		MemPercent: r.MemoryPercent, DiskPercent: r.DiskPercent,
 		DiskTotal: r.DiskTotalBytes, DiskUsed: r.DiskUsedBytes,
 		NetworkRx: r.NetworkRxBytes, NetworkTx: r.NetworkTxBytes,
 		BatteryPct: r.BatteryPercent, LoadAvg1: r.LoadAvg1,
+		GPUs: r.GPUs,
 	}
 }
 

@@ -49,8 +49,17 @@ func TestReadAPIStateReportsTimeline(t *testing.T) {
 	deviceID, priv, _ := enrollAgent(t, ts, code, "laptop")
 
 	cpu := 42.0
-	rep := protocol.Report{BootID: "boot-1", AgentStartID: "start-1", Seq: 1,
-		CollectedAt: now, UptimeSecs: 100, CPUPercent: &cpu}
+	cpuTemp := 61.5
+	cpuPower := 34.2
+	cpuFreq := 3800.0
+	gpuUtil := 50.0
+	rep := protocol.Report{
+		BootID: "boot-1", AgentStartID: "start-1", Seq: 1,
+		CollectedAt: now, UptimeSecs: 100, CPUPercent: &cpu,
+		CPUPerCorePercent: []float64{40, 44}, CPUTempC: &cpuTemp,
+		CPUPowerW: &cpuPower, CPUFreqMHz: &cpuFreq,
+		GPUs: []protocol.GPUStats{{Index: 0, Name: "RX 7800 XT", Vendor: "amd", UtilPercent: &gpuUtil}},
+	}
 	resp := ingest(t, ts, deviceID, priv, rep)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("ingest status = %d", resp.StatusCode)
@@ -72,7 +81,10 @@ func TestReadAPIStateReportsTimeline(t *testing.T) {
 		t.Fatalf("detail status = %d", status)
 	}
 	if detail.LatestReport == nil || detail.LatestReport.Seq != 1 ||
-		detail.LatestReport.CPUPercent == nil || *detail.LatestReport.CPUPercent != 42 {
+		detail.LatestReport.CPUPercent == nil || *detail.LatestReport.CPUPercent != 42 ||
+		len(detail.LatestReport.CPUPerCorePercent) != 2 ||
+		detail.LatestReport.CPUTempC == nil || *detail.LatestReport.CPUTempC != 61.5 ||
+		len(detail.LatestReport.GPUs) != 1 || detail.LatestReport.GPUs[0].Name != "RX 7800 XT" {
 		t.Fatalf("detail latest = %+v", detail.LatestReport)
 	}
 

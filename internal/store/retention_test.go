@@ -260,3 +260,67 @@ func TestRunRetentionBoundarySafetyAndUnrolledOldRows(t *testing.T) {
 		t.Fatalf("expired session still exists: %v", err)
 	}
 }
+
+func TestCPUDetailedAndGPURollupsAndMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hw.db")
+	s := openPath(t, path)
+	dev := enrollTestDevice(t, s, "code-hw", "ws")
+	base := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+
+	f64p := func(v float64) *float64 { return &v }
+	u64p := func(v uint64) *uint64 { return &v }
+
+	r1 := protocol.Report{
+		BootID: "b1", AgentStartID: "a1", Seq: 1, CollectedAt: base.Add(10 * time.Second),
+		CPUPercent: f64p(30), CPUPerCorePercent: []float64{20, 40},
+		CPUTempC: f64p(55), CPUPowerW: f64p(25), CPUFreqMHz: f64p(3200),
+		GPUs: []protocol.GPUStats{{
+			Index: 0, Name: "RTX", Vendor: "nvidia",
+			UtilPercent: f64p(40), PowerW: f64p(80), FreqMHz: f64p(1500),
+			VRAMUsedBytes: u64p(2 << 30), VRAMTotalBytes: u64p(8 << 30),
+			VRAMPercent: f64p(25), TempC: f64p(50),
+		}},
+	}
+	r2 := protocol.Report{
+		BootID: "b1", AgentStartID: "a1", Seq: 2, CollectedAt: base.Add(20 * time.Second),
+		CPUPercent: f64p(50), CPUPerCorePercent: []float64{45, 55},
+		CPUTempC: f64p(65), CPUPowerW: f64p(45), CPUFreqMHz: f64p(4000),
+		GPUs: []protocol.GPUStats{{
+			Index: 0, Name: "RTX", Vendor: "nvidia",
+			UtilPercent: f64p(80), PowerW: f64p(120), FreqMHz: f64p(2100),
+			VRAMUsedBytes: u64p(4 << 30), VRAMTotalBytes: u64p(8 << 30),
+			VRAMPercent: f64p(50), TempC: f64p(64),
+		}},
+	}
+	if _, err := s.InsertReport(dev.ID, r1, base.Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InsertReport(dev.ID, r2, base.Add(20*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	latest, err := s.LatestReport(dev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(latest.Report.CPUPerCorePercent) != 2 || *latest.Report.CPUTempC != 65 ||
+		len(latest.Report.GPUs) != 1 || *latest.Report.GPUs[0].TempC != 64 {
+		t.Fatalf("latest hardware round-trip mismatch: %+v", latest.Report)
+	}
+
+	if err := s.RollupRange(base, base.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.Rollups(dev.ID, bucket5mSeconds, base, base.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cpuTemp := findRollup(t, rows, base, "cpu_temp_c")
+	if cpuTemp.SampleCount != 2 || cpuTemp.MinValue != 55 || cpuTemp.MaxValue != 65 || *cpuTemp.SumValue != 120 {
+		t.Fatalf("cpu_temp_c rollup = %+v", cpuTemp)
+	}
+	gpuTemp := findRollup(t, rows, base, "gpu.0.temp_c")
+	if gpuTemp.SampleCount != 2 || gpuTemp.MinValue != 50 || gpuTemp.MaxValue != 64 || *gpuTemp.SumValue != 114 {
+		t.Fatalf("gpu.0.temp_c rollup = %+v", gpuTemp)
+	}
+}
