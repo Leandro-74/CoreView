@@ -4,6 +4,7 @@ import { t } from "../i18n.js";
 import { icon } from "../icons.js";
 import { renderQrSvg } from "../qr.js";
 import { showToast } from "./toast.js";
+import { widgetDescription, widgetTitle } from "./widgets.js";
 
 let dialogController = null;
 
@@ -191,11 +192,19 @@ export function openIncidentWindowDialog({ mode, incident, onDone }) {
 
 const METRICS = [
   { value: "cpu_percent", labelKey: "rules.metric.cpu_percent" },
+  { value: "cpu_temp_c", labelKey: "rules.metric.cpu_temp_c" },
+  { value: "cpu_power_w", labelKey: "rules.metric.cpu_power_w" },
+  { value: "cpu_freq_mhz", labelKey: "rules.metric.cpu_freq_mhz" },
   { value: "memory_percent", labelKey: "rules.metric.memory_percent" },
   { value: "disk_percent", labelKey: "rules.metric.disk_percent" },
   { value: "disk_used_bytes", labelKey: "rules.metric.disk_used_bytes" },
   { value: "battery_percent", labelKey: "rules.metric.battery_percent" },
-  { value: "load_avg_1", labelKey: "rules.metric.load_avg_1" }
+  { value: "load_avg_1", labelKey: "rules.metric.load_avg_1" },
+  { value: "gpu.0.util_percent", labelKey: "rules.metric.gpu_util" },
+  { value: "gpu.0.temp_c", labelKey: "rules.metric.gpu_temp" },
+  { value: "gpu.0.vram_percent", labelKey: "rules.metric.gpu_vram" },
+  { value: "gpu.0.power_w", labelKey: "rules.metric.gpu_power" },
+  { value: "gpu.0.freq_mhz", labelKey: "rules.metric.gpu_freq" }
 ];
 
 const OPERATORS = [
@@ -224,6 +233,8 @@ export function openRuleDialog({ rule, devices, onDone }) {
 
   const hasUnknownDevice = Boolean(initial.device_id) &&
     !(devices || []).some((d) => d.id === initial.device_id);
+  const currentMetric = initial.metric || "cpu_percent";
+  const isKnownMetric = METRICS.some((m) => m.value === currentMetric);
 
   showDialogHtml(`
     <div class="dialog-head">
@@ -271,7 +282,8 @@ export function openRuleDialog({ rule, devices, onDone }) {
             <div class="field">
               <label class="field-label" for="rule-metric">${esc(t("rules.field.metric"))}</label>
               <select class="select" id="rule-metric" name="metric">
-                ${METRICS.map((m) => `<option value="${m.value}" ${(initial.metric || "cpu_percent") === m.value ? "selected" : ""}>${esc(t(m.labelKey))}</option>`).join("")}
+                ${METRICS.map((m) => `<option value="${m.value}" ${currentMetric === m.value ? "selected" : ""}>${esc(t(m.labelKey))}</option>`).join("")}
+                <option value="__custom__" ${!isKnownMetric ? "selected" : ""}>${esc(t("rules.metric.custom"))}</option>
               </select>
             </div>
             <div class="field">
@@ -280,6 +292,11 @@ export function openRuleDialog({ rule, devices, onDone }) {
                 ${OPERATORS.map((o) => `<option value="${o.value}" ${(initial.operator || "gt") === o.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}
               </select>
             </div>
+          </div>
+
+          <div class="field" id="rule-custom-metric-wrap" style="display:${!isKnownMetric ? "flex" : "none"}">
+            <label class="field-label" for="rule-custom-metric">${esc(t("rules.field.custom_metric"))}</label>
+            <input class="input mono" id="rule-custom-metric" type="text" autocomplete="off" placeholder="gpu.0.temp_c or ext.sensor.temp" value="${esc(!isKnownMetric ? currentMetric : "")}">
           </div>
 
           <div class="form-grid-2">
@@ -327,11 +344,18 @@ export function openRuleDialog({ rule, devices, onDone }) {
     </form>
   `, (dlg) => {
     const typeSel = dlg.querySelector("#rule-type");
+    const metricSel = dlg.querySelector("#rule-metric");
+    const customWrap = dlg.querySelector("#rule-custom-metric-wrap");
+    const customInput = dlg.querySelector("#rule-custom-metric");
     const metricWrap = dlg.querySelector("#rule-metric-fields");
     const hbNote = dlg.querySelector("#rule-heartbeat-note");
     const enabledSw = dlg.querySelector("#rule-enabled-sw");
     const errEl = dlg.querySelector("#rule-err");
     const saveBtn = dlg.querySelector("#rule-save-btn");
+
+    metricSel?.addEventListener("change", () => {
+      if (customWrap) customWrap.style.display = metricSel.value === "__custom__" ? "flex" : "none";
+    });
 
     typeSel?.addEventListener("change", () => {
       const hb = typeSel.value === "heartbeat_loss";
@@ -348,11 +372,12 @@ export function openRuleDialog({ rule, devices, onDone }) {
       e.preventDefault();
       errEl.textContent = "";
       const type = typeSel.value;
+      const chosenMetric = metricSel.value === "__custom__" ? (customInput?.value.trim() || "") : metricSel.value;
       const payload = {
         name: dlg.querySelector("#rule-name").value.trim(),
         device_id: dlg.querySelector("#rule-device").value,
         type,
-        metric: type === "metric_threshold" ? dlg.querySelector("#rule-metric").value : "",
+        metric: type === "metric_threshold" ? chosenMetric : "",
         operator: type === "metric_threshold" ? dlg.querySelector("#rule-op").value : "",
         threshold: type === "metric_threshold" ? Number(dlg.querySelector("#rule-threshold").value) : 0,
         severity: dlg.querySelector("#rule-severity").value,
@@ -541,4 +566,71 @@ export async function openEnrollDialog({ onDone } = {}) {
   };
 
   await generate();
+}
+
+export function openAddWidgetDialog({ widgetsData, onAdd }) {
+  const layout = widgetsData?.layout || [];
+  const activeIds = new Set(layout.map((w) => w.id));
+  const catalog = widgetsData?.catalog || [];
+  const catalogMap = new Map(catalog.map((c) => [c.id, c]));
+  const available = catalog.filter((c) => !activeIds.has(c.id));
+  const builtins = available.filter((c) => c.kind === "builtin");
+  const extensions = available.filter((c) => c.kind === "extension");
+
+  const renderGroup = (title, items) => {
+    if (!items.length) return "";
+    return `
+      <div class="widget-subblock">
+        <div class="widget-sublabel">${esc(title)}</div>
+        <div class="adw-group">
+          ${items.map((item) => `
+            <button type="button" class="adw-row adw-row-interactive" data-add-widget-id="${esc(item.id)}">
+              <div class="adw-row-main">
+                <div class="adw-row-title">
+                  ${icon(item.kind === "extension" ? "puzzle" : "cpu", "icon-sm")}
+                  <span translate="no">${esc(widgetTitle(item.id, catalogMap))}</span>
+                  ${item.extension?.version ? `<span class="pill tabular">v${esc(item.extension.version)}</span>` : ""}
+                  ${!item.available ? `<span class="pill pill-warning">${esc(t("widgets.unavailable"))}</span>` : ""}
+                </div>
+                ${widgetDescription(item) ? `<div class="adw-row-desc">${esc(widgetDescription(item))}</div>` : ""}
+              </div>
+              <div class="adw-row-end">
+                <span class="pill tabular">${item.default_width === 2 ? "2x" : "1x"}</span>
+                ${icon("plus", "icon-sm")}
+              </div>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  };
+
+  showDialogHtml(`
+    <div class="dialog-head">
+      <h2 class="dialog-title">${esc(t("widgets.add_title"))}</h2>
+      <button type="button" class="btn btn-ghost btn-icon" data-dlg-close aria-label="${esc(t("common.close"))}">${icon("x", "icon-sm")}</button>
+    </div>
+    <div class="dialog-body">
+      <p class="section-subtitle">${esc(t("widgets.add_desc"))}</p>
+      ${available.length === 0 ? `
+        <div class="panel panel-pad"><span class="section-subtitle">${esc(t("widgets.all_added"))}</span></div>
+      ` : `
+        ${renderGroup(t("widgets.add_builtin"), builtins)}
+        ${renderGroup(t("widgets.add_extensions"), extensions)}
+      `}
+    </div>
+    <div class="dialog-foot">
+      <button type="button" class="btn btn-secondary" data-dlg-close>${esc(t("common.close"))}</button>
+    </div>
+  `, (dlg) => {
+    dlg.querySelectorAll("[data-add-widget-id]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const item = catalogMap.get(btn.dataset.addWidgetId);
+        if (!item) return;
+        btn.disabled = true;
+        closeDialog();
+        await onAdd?.(item);
+      });
+    });
+  });
 }

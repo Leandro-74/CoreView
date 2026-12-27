@@ -15,7 +15,7 @@ import {
 } from "./state.js";
 import { renderAuthView } from "./views/auth.js";
 
-const VALID_ROUTES = new Set(["overview", "metrics", "timeline", "incidents", "rules", "settings"]);
+const VALID_ROUTES = new Set(["overview", "timeline", "incidents", "rules", "settings"]);
 const VALID_METRICS_WIN = new Set(["15m", "1h", "6h", "24h", "7d"]);
 const VALID_TL_WIN = new Set(["24h", "7d", "30d", "all"]);
 const VALID_TL_CAT = new Set(["all", "contact", "system", "ingest", "maintenance"]);
@@ -46,23 +46,23 @@ async function loadViews() {
     }
   };
 
-  const [overview, metrics, timeline, incidents, rules, settings, modals] = await Promise.all([
+  const [overview, timeline, incidents, rules, settings, modals] = await Promise.all([
     safeImport("./views/overview.js", t("nav.overview")),
-    safeImport("./views/metrics.js", t("nav.metrics")),
     safeImport("./views/timeline.js", t("nav.timeline")),
     safeImport("./views/incidents.js", t("nav.incidents")),
     safeImport("./views/rules.js", t("nav.rules")),
     safeImport("./views/settings.js", t("nav.settings")),
     safeImport("./components/modals.js", "")
   ]);
-  viewModules = { overview, metrics, timeline, incidents, rules, settings, modals };
+  viewModules = { overview, timeline, incidents, rules, settings, modals };
   return viewModules;
 }
 
 function applyHashState() {
   const raw = window.location.hash.replace(/^#\/?/, "").trim();
   const qIdx = raw.indexOf("?");
-  const seg = (qIdx >= 0 ? raw.slice(0, qIdx) : raw).split("/")[0];
+  const rawSeg = (qIdx >= 0 ? raw.slice(0, qIdx) : raw).split("/")[0];
+  const seg = rawSeg === "metrics" ? "overview" : rawSeg;
   const params = new URLSearchParams(qIdx >= 0 ? raw.slice(qIdx + 1) : "");
 
   store.route = VALID_ROUTES.has(seg) ? seg : "overview";
@@ -71,7 +71,7 @@ function applyHashState() {
   // defaults) before touching the selected device: setSelectedDevice
   // rewrites the hash from the store, so running it first would
   // clobber params that are not parsed yet.
-  if (store.route === "metrics") {
+  if (store.route === "overview") {
     const win = params.get("win");
     store.reportsWindow = win && VALID_METRICS_WIN.has(win) ? win : "15m";
   } else if (store.route === "timeline") {
@@ -89,7 +89,7 @@ function applyHashState() {
     store.settingsTab = tab && VALID_SETTINGS_TAB.has(tab) ? tab : "appearance";
   }
 
-  const routesWithDevice = store.route === "overview" || store.route === "metrics" ||
+  const routesWithDevice = store.route === "overview" ||
     store.route === "timeline" || store.route === "incidents";
   let nextDev = store.selectedDeviceId;
   if (params.has("device")) {
@@ -101,6 +101,8 @@ function applyHashState() {
     store.selectedDeviceId = nextDev;
     try { localStorage.setItem("coreview.selectedDeviceId", nextDev); } catch (_) {}
     store.deviceDetail = null;
+    store.deviceWidgets = null;
+    store.editingWidgets = false;
     store.reports = [];
     store.reportsMeta = { deviceId: "", window: store.reportsWindow };
     store.timeline = [];
@@ -108,7 +110,8 @@ function applyHashState() {
 }
 
 function navigate(route, overrides = {}) {
-  const target = VALID_ROUTES.has(route) ? route : "overview";
+  const normalized = route === "metrics" ? "overview" : route;
+  const target = VALID_ROUTES.has(normalized) ? normalized : "overview";
   const nextHash = routeHref(target, overrides);
   if (window.location.hash !== nextHash) {
     window.location.hash = nextHash;
@@ -170,6 +173,9 @@ function renderCurrentView(routeChanged = false) {
   const active = document.activeElement;
   const activeInView = Boolean(active && viewHost.contains(active));
   if (!routeChanged) {
+    if (store.route === "overview" && store.editingWidgets) {
+      return;
+    }
     if (activeInView && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) {
       return;
     }

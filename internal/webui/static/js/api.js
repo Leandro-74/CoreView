@@ -77,6 +77,10 @@ export const api = {
   getDevice: (id) => request("GET", `/api/v1/devices/${encodeURIComponent(id)}`),
   getReports: (id, params) => request("GET", `/api/v1/devices/${encodeURIComponent(id)}/reports${query(params)}`),
   getTimeline: (id, params) => request("GET", `/api/v1/devices/${encodeURIComponent(id)}/timeline${query(params)}`),
+  getDeviceExtensions: (id) => request("GET", `/api/v1/devices/${encodeURIComponent(id)}/extensions`),
+  getDeviceWidgets: (id) => request("GET", `/api/v1/devices/${encodeURIComponent(id)}/widgets`),
+  saveDeviceWidgets: (id, layout) => request("PUT", `/api/v1/admin/devices/${encodeURIComponent(id)}/widgets`, { layout }),
+  resetDeviceWidgets: (id) => request("DELETE", `/api/v1/admin/devices/${encodeURIComponent(id)}/widgets`),
 
   createEnrollment: () => request("POST", "/api/v1/admin/enrollments"),
   revokeDevice: (id) => request("POST", `/api/v1/admin/devices/${encodeURIComponent(id)}/revoke`),

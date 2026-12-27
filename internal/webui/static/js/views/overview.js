@@ -1,23 +1,23 @@
-import { deriveNetworkRates, renderTimeSeriesChart } from "../charts.js";
+import { api } from "../api.js";
+import { openAddWidgetDialog } from "../components/modals.js";
 import { showToast } from "../components/toast.js";
+import { renderWidgetsGrid } from "../components/widgets.js";
 import {
   bannerClass,
   copyText,
   esc,
-  formatBytes,
   formatCause,
   formatContactBanner,
   formatDurationSeconds,
-  formatNumber,
-  formatPercent,
-  formatRate,
   formatRelative,
   formatSeverity,
   statusPillClass
 } from "../format.js";
 import { safeT, t } from "../i18n.js";
 import { deviceClassIcon, icon } from "../icons.js";
-import { refreshData, setSelectedDevice, store } from "../state.js";
+import { refreshData, setSelectedDevice, store, syncUrlState } from "../state.js";
+
+const WINDOWS = ["15m", "1h", "6h", "24h", "7d"];
 
 let fleetFilter = "all";
 
@@ -161,9 +161,6 @@ function renderFleet(container, { onNavigate, onAddDevice }) {
 }
 
 function renderDeviceDetail(container, { onNavigate }) {
-  // While the first detail fetch for a newly selected device is in
-  // flight, show a skeleton: the fleet entry carries no latest_report
-  // and would falsely render the "awaiting first report" empty state.
   if (store.selectedDeviceId && !store.deviceDetail) {
     container.innerHTML = `<div class="panel panel-pad"><div class="skeleton" style="height:80px"></div></div>`;
     return;
@@ -176,18 +173,13 @@ function renderDeviceDetail(container, { onNavigate }) {
 
   const rep = dev.latest_report;
   const reports = store.reports || [];
-  const sameBootTip = reports.length >= 2 &&
-    reports[reports.length - 1].boot_id === reports[reports.length - 2].boot_id;
-  const tipAt = reports.length
-    ? (reports[reports.length - 1].collected_at || reports[reports.length - 1].ingested_at)
-    : "";
-  const rates = deriveNetworkRates(reports);
-  const lastRx = rates.rxPoints[rates.rxPoints.length - 1];
-  const lastTx = rates.txPoints[rates.txPoints.length - 1];
-  const lastRxRate = sameBootTip && lastRx && lastRx.at === tipAt ? lastRx.value : null;
-  const lastTxRate = sameBootTip && lastTx && lastTx.at === tipAt ? lastTx.value : null;
+  const win = store.reportsWindow || "15m";
+  const isAdmin = store.user && store.user.scope !== "viewer";
+  const editing = Boolean(isAdmin && store.editingWidgets);
+  const widgetsData = store.deviceWidgets || { layout: [], customized: false, catalog: [] };
+  const activeIds = new Set((widgetsData.layout || []).map((w) => w.id));
+  const unaddedCount = (widgetsData.catalog || []).filter((c) => !activeIds.has(c.id)).length;
   const recentEvents = [...(store.timeline || [])].reverse().slice(0, 5);
-
   const showCausePill = dev.cause && dev.cause !== "unknown";
 
   container.innerHTML = `
@@ -203,14 +195,21 @@ function renderDeviceDetail(container, { onNavigate }) {
         <p class="page-subtitle">${esc(t("overview.device_sub"))}</p>
       </div>
       <div class="page-actions">
+        <div class="segmented" role="group" aria-label="${esc(t("metrics.range_label"))}">
+          ${WINDOWS.map((w) => `
+            <button type="button" class="segmented-btn ${win === w ? "is-active" : ""}" data-win="${w}">${w}</button>
+          `).join("")}
+        </div>
         <button type="button" class="btn btn-secondary btn-sm" id="copy-fp-btn" title="${esc(dev.fingerprint)}">
           ${icon("copy", "icon-sm")}
           <span class="mono">${esc(dev.fingerprint.slice(0, 12))}…</span>
         </button>
-        <button type="button" class="btn btn-secondary btn-sm" id="goto-metrics-btn">
-          ${icon("activity", "icon-sm")}
-          <span>${esc(t("overview.view_metrics"))}</span>
-        </button>
+        ${isAdmin ? `
+          <button type="button" class="btn ${editing ? "btn-primary" : "btn-secondary"} btn-sm" id="toggle-widgets-edit-btn">
+            ${icon("sliders", "icon-sm")}
+            <span>${esc(editing ? t("widgets.done") : t("widgets.customize"))}</span>
+          </button>
+        ` : ""}
       </div>
     </div>
 
@@ -231,60 +230,41 @@ function renderDeviceDetail(container, { onNavigate }) {
       </div>
     </div>
 
-    ${rep ? `
-      <div>
-        <div class="section-header">
-          <h2 class="section-title">${esc(t("overview.metrics_heading"))}</h2>
-          <span class="section-subtitle tabular">${esc(t("overview.last_seen", { ago: formatRelative(rep.ingested_at) }))}</span>
+    ${editing ? `
+      <div class="panel panel-pad widget-edit-bar">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span style="font-weight:600;font-size:13.5px">${esc(t("widgets.editing_hint"))}</span>
+          ${widgetsData.customized ? `<span class="pill">${esc(t("widgets.customized_badge"))}</span>` : ""}
         </div>
-        <div class="metric-grid">
-          <div class="panel metric-cell">
-            <span class="metric-label">${esc(t("overview.cpu"))}</span>
-            <span class="metric-value tabular">${esc(formatPercent(rep.cpu_percent))}</span>
-            <span class="metric-sub tabular">${String(dev.device_class || "").startsWith("android_") && rep.cpu_percent === undefined ? esc(t("overview.cpu_android_restricted")) : `${esc(t("overview.load"))}: ${esc(rep.load_avg_1 !== undefined ? formatNumber(rep.load_avg_1, 2) : t("overview.not_reported"))}`}</span>
-          </div>
-          <div class="panel metric-cell">
-            <span class="metric-label">${esc(t("overview.memory"))}</span>
-            <span class="metric-value tabular">${esc(formatPercent(rep.memory_percent))}</span>
-            <span class="metric-sub tabular">${esc(t("overview.interval_badge", { sec: dev.expected_interval_seconds }))}</span>
-          </div>
-          <div class="panel metric-cell">
-            <span class="metric-label">${esc(t("overview.disk"))}</span>
-            <span class="metric-value tabular">${esc(formatPercent(rep.disk_percent))}</span>
-            <span class="metric-sub tabular">${esc(rep.disk_used_bytes !== undefined && rep.disk_total_bytes !== undefined ? `${formatBytes(rep.disk_used_bytes)} / ${formatBytes(rep.disk_total_bytes)}` : t("overview.not_reported"))}</span>
-          </div>
-          <div class="panel metric-cell">
-            <span class="metric-label">${esc(t("overview.network"))}</span>
-            <span class="metric-value tabular" style="font-size:15.5px;display:flex;flex-wrap:wrap;gap:4px 10px">
-              <span style="white-space:nowrap">↓ ${esc(formatRate(lastRxRate))}</span>
-              <span style="white-space:nowrap">↑ ${esc(formatRate(lastTxRate))}</span>
-            </span>
-            <span class="metric-sub tabular">${esc(t("overview.network_total", { rx: formatBytes(rep.network_rx_bytes), tx: formatBytes(rep.network_tx_bytes) }))}</span>
-          </div>
-          <div class="panel metric-cell">
-            <span class="metric-label">${esc(t("overview.uptime"))}</span>
-            <span class="metric-value tabular">${esc(formatDurationSeconds(rep.uptime_seconds))}</span>
-            <span class="metric-sub tabular">${esc(t("overview.battery"))}: ${esc(rep.battery_percent !== undefined ? formatPercent(rep.battery_percent) : t("overview.not_reported"))}</span>
-          </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="add-widget-btn">
+            ${icon("plus", "icon-sm")}
+            <span>${esc(t("widgets.add"))}${unaddedCount > 0 ? ` (${unaddedCount})` : ""}</span>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="reset-widgets-btn" ${widgetsData.customized ? "" : "disabled"}>
+            <span>${esc(t("widgets.reset"))}</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="done-widgets-btn">
+            <span>${esc(t("widgets.done"))}</span>
+          </button>
         </div>
       </div>
+    ` : ""}
 
-      <div>
-        <div class="section-header">
-          <h2 class="section-title">${esc(t("overview.recent_charts"))}</h2>
-        </div>
-        <div class="charts-grid">
-          <div id="ov-chart-cpu"></div>
-          <div id="ov-chart-mem"></div>
-        </div>
+    <div>
+      <div class="section-header">
+        <h2 class="section-title">${esc(t("widgets.section_title"))}</h2>
+        ${rep ? `<span class="section-subtitle tabular">${esc(t("overview.last_seen", { ago: formatRelative(rep.ingested_at) }))}</span>` : ""}
       </div>
-    ` : `
-      <div class="panel empty-state">
-        <div class="empty-icon">${icon("activity", "icon-lg")}</div>
-        <h2 class="empty-title">${esc(t("state.unknown_never_seen"))}</h2>
-        <p class="empty-desc">${esc(t("overview.awaiting_report"))}</p>
-      </div>
-    `}
+      ${!rep ? `
+        <div class="panel empty-state" style="margin-bottom:12px">
+          <div class="empty-icon">${icon("activity", "icon-lg")}</div>
+          <h2 class="empty-title">${esc(t("state.unknown_never_seen"))}</h2>
+          <p class="empty-desc">${esc(t("overview.awaiting_report"))}</p>
+        </div>
+      ` : ""}
+      <div id="device-widgets-host"></div>
+    </div>
 
     <div>
       <div class="section-header">
@@ -312,43 +292,85 @@ function renderDeviceDetail(container, { onNavigate }) {
     </div>
   `;
 
+  const saveLayout = async (nextLayout) => {
+    try {
+      const updated = await api.saveDeviceWidgets(dev.id, nextLayout);
+      store.deviceWidgets = updated;
+      renderDeviceDetail(container, { onNavigate });
+    } catch (err) {
+      showToast(err.message || t("common.unknown_error"), "error");
+    }
+  };
+
+  container.querySelectorAll("[data-win]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      store.reportsWindow = btn.dataset.win;
+      syncUrlState();
+      refreshData(true);
+    });
+  });
+
   container.querySelector("#copy-fp-btn")?.addEventListener("click", async () => {
     if (await copyText(dev.fingerprint)) showToast(t("overview.copied"), "success");
     else showToast(t("common.copy_failed"));
   });
-  container.querySelector("#goto-metrics-btn")?.addEventListener("click", () => onNavigate("metrics"));
+
+  container.querySelector("#toggle-widgets-edit-btn")?.addEventListener("click", () => {
+    store.editingWidgets = !store.editingWidgets;
+    renderDeviceDetail(container, { onNavigate });
+  });
+  container.querySelector("#done-widgets-btn")?.addEventListener("click", () => {
+    store.editingWidgets = false;
+    renderDeviceDetail(container, { onNavigate });
+  });
+  container.querySelector("#reset-widgets-btn")?.addEventListener("click", async () => {
+    try {
+      store.deviceWidgets = await api.resetDeviceWidgets(dev.id);
+      showToast(t("widgets.reset_done"), "success");
+      renderDeviceDetail(container, { onNavigate });
+    } catch (err) {
+      showToast(err.message || t("common.unknown_error"), "error");
+    }
+  });
+  container.querySelector("#add-widget-btn")?.addEventListener("click", () => {
+    openAddWidgetDialog({
+      widgetsData,
+      onAdd: async (catItem) => {
+        const current = [...(store.deviceWidgets?.layout || [])];
+        if (current.some((w) => w.id === catItem.id)) return;
+        current.push({ id: catItem.id, width: catItem.default_width === 2 ? 2 : 1 });
+        await saveLayout(current);
+      }
+    });
+  });
   container.querySelector("#goto-timeline-btn")?.addEventListener("click", () => onNavigate("timeline"));
 
-  if (rep) {
-    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#4b6fa5";
-    const cpuHost = container.querySelector("#ov-chart-cpu");
-    const memHost = container.querySelector("#ov-chart-mem");
-    if (cpuHost) {
-      renderTimeSeriesChart(cpuHost, {
-        title: t("overview.cpu"),
-        yMin: 0,
-        yMax: 100,
-        formatValue: formatPercent,
-        series: [{
-          name: t("overview.cpu"),
-          color: accent,
-          points: reports.filter((r) => typeof r.cpu_percent === "number").map((r) => ({ at: r.ingested_at, value: r.cpu_percent }))
-        }]
-      });
-    }
-    if (memHost) {
-      renderTimeSeriesChart(memHost, {
-        title: t("overview.memory"),
-        yMin: 0,
-        yMax: 100,
-        formatValue: formatPercent,
-        series: [{
-          name: t("overview.memory"),
-          color: accent,
-          points: reports.filter((r) => typeof r.memory_percent === "number").map((r) => ({ at: r.ingested_at, value: r.memory_percent }))
-        }]
-      });
-    }
+  const host = container.querySelector("#device-widgets-host");
+  if (host) {
+    renderWidgetsGrid(host, {
+      dev,
+      reports,
+      widgetsData,
+      editing,
+      onMove: (idx, delta) => {
+        const next = [...(widgetsData.layout || [])];
+        const target = idx + delta;
+        if (target < 0 || target >= next.length) return;
+        [next[idx], next[target]] = [next[target], next[idx]];
+        saveLayout(next);
+      },
+      onToggleWidth: (idx) => {
+        const next = [...(widgetsData.layout || [])];
+        if (!next[idx]) return;
+        next[idx] = { ...next[idx], width: next[idx].width === 2 ? 1 : 2 };
+        saveLayout(next);
+      },
+      onRemove: (idx) => {
+        const next = [...(widgetsData.layout || [])];
+        next.splice(idx, 1);
+        saveLayout(next);
+      }
+    });
   }
 }
 

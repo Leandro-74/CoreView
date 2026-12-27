@@ -48,6 +48,13 @@ func TestHandlerRoutesAndHeaders(t *testing.T) {
 		t.Fatalf("GET /js/main.js status=%d", rec.Code)
 	}
 
+	req = httptest.NewRequest(http.MethodGet, "/js/components/widgets.js", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /js/components/widgets.js status=%d", rec.Code)
+	}
+
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/does-not-exist", nil)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

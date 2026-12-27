@@ -192,7 +192,6 @@ document.addEventListener("keydown", (e) => {
 export function renderSidebarShell(root, { onNavigate, onAddDevice, onLogout }) {
   const navItems = [
     { id: "overview", icon: "dashboard", label: t("nav.overview") },
-    { id: "metrics", icon: "activity", label: t("nav.metrics") },
     { id: "timeline", icon: "clock", label: t("nav.timeline") },
     { id: "incidents", icon: "bell", label: t("nav.incidents"), badge: store.firingBadgeCount },
     { id: "rules", icon: "shield", label: t("nav.rules") }
