@@ -82,13 +82,26 @@ must send the header explicitly.
   `latest_report`.
 - `GET /api/v1/devices/{id}/reports?since=&until=&order=&limit=&offset=`
   — returns raw report objects (`order=asc|desc`, `limit` up to 5000).
-  Pointer metrics (`cpu_percent`, `memory_percent`, `disk_percent`,
-  `disk_total_bytes`, `disk_used_bytes`, `network_rx_bytes`,
-  `network_tx_bytes`, `battery_percent`, `load_avg_1`) are omitted when
-  absent; UI must display `"Not reported"` rather than `0`.
+  Pointer metrics (`cpu_percent`, `cpu_temp_c`, `cpu_power_w`,
+  `cpu_freq_mhz`, `memory_percent`, `disk_percent`, `disk_total_bytes`,
+  `disk_used_bytes`, `network_rx_bytes`, `network_tx_bytes`,
+  `battery_percent`, `load_avg_1`), arrays (`cpu_per_core_percent`,
+  `gpus`), and `extensions` maps are omitted when absent; UI must
+  display `"Not reported"` rather than `0`.
   `network_rx_bytes` and `network_tx_bytes` are cumulative counters;
   throughput rates are derived across consecutive samples with matching
   `boot_id` and non-decreasing counter values.
+- `GET /api/v1/devices/{id}/extensions` — returns active synced local
+  extension manifests (`id`, `manifest_hash`, `active`, `updated_at`,
+  `manifest`) for the device (`viewer` and `admin`).
+- `GET /api/v1/devices/{id}/widgets` — returns the effective dashboard
+  widget layout (`layout`: `[{"id", "width"}]`, `customized`: bool) and
+  available widget `catalog` (`builtin:*` + active `ext:*` manifests) for
+  the device (`viewer` and `admin`).
+- `PUT /api/v1/admin/devices/{id}/widgets` — saves a customized widget
+  layout (`{"layout": [{"id": "...", "width": 1|2}]}`; `admin` only).
+- `DELETE /api/v1/admin/devices/{id}/widgets` — resets the device to
+  its automatic default widget preset (`admin` only).
 - `GET /api/v1/devices/{id}/timeline?since=&until=&order=&limit=&offset=`
   — returns merged derived and stored timeline events. `order=asc`
   (default) returns the oldest page (`at ASC`); `order=desc` returns
@@ -147,9 +160,10 @@ evidence are three separate axes:
 - `GET /api/v1/alert-rules` — lists all alert rules.
 - `POST /api/v1/alert-rules` — creates a rule (`type`:
   `metric_threshold` | `heartbeat_loss`; `severity`: `info` | `warning`
-  | `critical`; `metric`: `cpu_percent` | `memory_percent` |
-  `disk_percent` | `disk_used_bytes` | `battery_percent` | `load_avg_1`;
-  `operator`: `gt` | `gte` | `lt` | `lte`).
+  | `critical`; `metric`: `cpu_percent` | `cpu_temp_c` | `cpu_power_w` |
+  `cpu_freq_mhz` | `memory_percent` | `disk_percent` | `disk_used_bytes`
+  | `battery_percent` | `load_avg_1` | `gpu.<idx>.<util_percent|power_w|freq_mhz|vram_percent|temp_c>`
+  | `ext.<ext_id>.<metric_key>`; `operator`: `gt` | `gte` | `lt` | `lte`).
 - `PUT /api/v1/alert-rules/{id}` — updates a rule.
 - `DELETE /api/v1/alert-rules/{id}` — deletes a rule (`204`).
 - `GET /api/v1/incidents?state=&device_id=&limit=&offset=` — lists

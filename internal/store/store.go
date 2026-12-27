@@ -299,6 +299,12 @@ func (s *Store) migrate() error {
 			updated_at TEXT NOT NULL,
 			PRIMARY KEY(device_id, ext_id)
 		)`,
+		// #40: per-device dashboard widget layout configuration.
+		`CREATE TABLE IF NOT EXISTS device_widgets (
+			device_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+			layout_json TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.Exec(q); err != nil {
