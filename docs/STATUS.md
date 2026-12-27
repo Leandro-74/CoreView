@@ -110,6 +110,34 @@ profile/packaging polish (#31, #32) have landed on `main`:
   rendering (`stat`, `progress`, `bar_grid`, `timeseries`, `key_value`) in
   `internal/webui/`, and updated the Desktop Tauri app (`apps/desktop/`)
   to render unified read-only widgets (`get_device_widgets`).
+- `#42`: Hardened agent extension loading and execution (ownership,
+  permissions, non-symlink checks, clean environment, process-group
+  cleanup, bounded stdout/manifest reads, control-char filtering), Windows
+  and Linux collector/service hardening (`NewLazySystemDLL`, `.Find()` checks,
+  trusted binary paths, ACLs, systemd escaping), server bootstrap token on
+  `POST /api/v1/auth/setup` (`admin_token` or bearer admin token) +
+  WebUI field, split fail-closed `authLimiter` + IPv6 `/64` rate-limit
+  normalization, streaming `Store.Timeline`, registered-only extension
+  rollups, atomic symlink-safe `Store.Backup`, extension-sync replay
+  rejection, and SMTP/Telegram/dead-man ping hardening.
+- `#43`: Hardened Desktop Tauri elevation (`-EncodedCommand`,
+  `CommandLineToArgvW` quoting, `%SystemRoot%` PowerShell, trusted binary
+  discovery, `--` in `pkexec`, validated device name, atomic secret/session
+  files, narrowed CSP and capabilities, path ID & query/fragment URL
+  checks) and Android security (literal loopback checks with zero DNS,
+  QR payload caps & scheme checks without auto-enabling plaintext HTTP,
+  `data_extraction_rules.xml`, `@Synchronized` Keystore creation, path ID
+  validation).
+- `#44`: Hardened `scripts/install-vps.sh` (trusted-root `--local` check,
+  single-line flag validation, ephemeral `/etc/coreview` temp staging,
+  Caddyfile mode/owner preservation, access-mode flag cleanup, pre-backup
+  service stop, `--no-same-owner --no-same-permissions`, `--gpg-key`
+  signature verification, first-run `COREVIEW_ADMIN_TOKEN` setup hint),
+  hardened systemd/Docker/`server.env.example`/ignore files, and updated
+  `.github/workflows/release.yml` with scoped permissions,
+  `actions/attest-build-provenance@v2` SLSA/Sigstore provenance for Go,
+  Desktop, Android, and GHCR Docker images, plus unified `SHA256SUMS` and
+  optional GPG `SHA256SUMS.asc` signing across all release artifacts.
 
 The project is licensed under Apache-2.0. macOS and iOS are out of scope
 (maintainer decision). The project is published at
@@ -120,6 +148,7 @@ current system for this session is Arch Linux.
 
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
+| Arch Linux + GitHub Actions (Linux, Windows, Android) | #42–#44 (`d7cc248`..`acba7d3`, 2026-12-27) | Local Arch Linux: `bash -n scripts/install-vps.sh scripts/release.sh`, `go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `go test -race -count=1 ./...`, `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (6/6), `cargo check`, `node --check` on modified WebUI JS modules; GitHub Actions CI run `52141180405` (`check`, `desktop (ubuntu-latest)`, `desktop (windows-latest)`, `android`, including `docker build` and `gradle testDebugUnitTest assembleDebug`) | Pass on Arch Linux, Windows cross-compile, and all 4 CI jobs (`52141180405`). End-to-end tag `release.yml` execution with populated maintainer GPG (`COREVIEW_GPG_*`) and Android (`COREVIEW_ANDROID_KEYSTORE_*`) secrets remains pending secret configuration and next release tag; physical Windows hardware sensor probes (`nvml.dll`, `powrprof`, WMI) and Android widget parity (#41) remain pending target hardware |
 | Arch Linux (Go + Rust + JS + Windows cross-build) | #37–#40 (`50c2e1f`, 2026-12-27) | `go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `go test -race -count=1 ./...`, `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`, `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (5/5), `node --check` on WebUI and Desktop JS modules | Pass on Arch Linux and Windows cross-compile. Live Windows hardware sensor probes (`nvml.dll`, `powrprof`, WMI LHM/OHM) and Android widget parity (#41) remain unverified on physical target hardware |
 | Arch Linux + GitHub Actions (Linux, Windows, Android) | #36 / `v0.2.2` (`f94d38a`, tag `v0.2.2`, 2026-12-26) | Local Arch Linux: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (5/5), `cargo check`, `go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `go test -race -count=1 ./...`; GitHub Actions CI run `52025565980` (`check` `1m4s`, `desktop (ubuntu-latest)` `1m15s`, `desktop (windows-latest)` `1m41s`, `android` `1m31s`); GitHub Actions Release run `52025807494` (`docker` `44s`, `artifacts` `1m25s`, `android` `1m11s`, `desktop (ubuntu-latest)` `5m59s`, `desktop (windows-latest)` `7m41s`) | Pass on Arch Linux, all 4 CI jobs, and all 5 `v0.2.2` Release jobs (13 clean assets published on `v0.2.2` plus `ghcr.io/leandro-74/coreview-server:v0.2.2`; binaries/APK unsigned pending maintainer signing keys). Remaining unverified on physical target hardware: upgrading VPS to `v0.2.2` and testing fresh Android enroll (`android_economical`/`android_fgs`) with `v0.2.2` APK, live Windows `v0.2.2` installer & post-#27 SCM/ACL checks, and multi-day Android OEM gap measurements (#15) |
 | Arch Linux + GitHub Actions (Linux, Windows, Android) | #35 (`eba9b18`, 2026-12-26) | Local Arch Linux + GitHub Actions CI run `52021612096` (all 4 CI jobs) | Pass |
@@ -145,8 +174,8 @@ stay in local configuration only (see `AGENTS.md`).
 
 - P0 (#1, #5), P1 (#6), P2 (#7), P3 (#8), P4 (#9), P5 (#2), P6 (#10),
   P7 (#11), P8 (#12), P9 (#13), P10 (#4, #16–#19), P11 (#14),
-  P12 (#30), #20–#40, releases `v0.2.0`–`v0.2.2`, ADR-0005, ADR-0006, and
-  ADR-0007 are complete on `main`.
+  P12 (#30), #20–#40, #42–#44, releases `v0.2.0`–`v0.2.2`, ADR-0005,
+  ADR-0006, and ADR-0007 are complete on `main`.
 - P13 (#15): Android app (`android/`) implemented, localized (`en`/`pt-BR`),
   unit-tested, and APK-built in CI (`v0.2.2` release asset published);
   remains open pending physical multi-day OEM gap measurements.
@@ -167,9 +196,12 @@ stay in local configuration only (see `AGENTS.md`).
     close #15.
 - Implement `#41` (Android Jetpack Compose parity for unified widgets,
   detailed CPU/GPU, and declarative extensions).
-- Maintainer signing keys (optional future release hardening): configure
-  GPG (`COREVIEW_GPG_*`), Authenticode, and Android release keystore
-  (`COREVIEW_ANDROID_KEYSTORE_*`) secrets.
+- Maintainer signing keys: generate local GPG and Android `.jks` keys,
+  upload `COREVIEW_GPG_*` and `COREVIEW_ANDROID_KEYSTORE_*` GitHub
+  secrets/variables, publish/pin the GPG public fingerprint in
+  `docs/DEPLOYMENT.md`, and exercise `.github/workflows/release.yml` on
+  the next release tag (`v0.3.0`). Optional future OS signing: Windows
+  Authenticode if needed.
 - Remaining polish: formalize D6 and extend dashboard pagination beyond
   current list caps.
 
