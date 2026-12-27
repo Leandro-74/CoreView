@@ -1,5 +1,6 @@
 package io.github.leandro74.coreview.protocol
 
+import io.github.leandro74.coreview.net.UrlValidator
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -115,12 +116,17 @@ object CoreViewProtocol {
 
     fun parseQrPayload(raw: String): QrEnrollmentPayload? {
         val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return null
+        if (trimmed.isEmpty() || trimmed.length > 2048) return null
         return runCatching {
             val payload = json.decodeFromString(QrEnrollmentPayload.serializer(), trimmed)
             val srv = payload.server.trim().trimEnd('/')
             val code = payload.code.trim()
-            if (srv.isEmpty() || code.isEmpty()) null else QrEnrollmentPayload(srv, code)
+            if (code.isEmpty() || code.length > 256 || code.any { it.isISOControl() }) {
+                return@runCatching null
+            }
+            val validServer = UrlValidator.validateServerUrl(srv, allowPlaintextHttp = true).getOrNull()
+                ?: return@runCatching null
+            QrEnrollmentPayload(validServer, code)
         }.getOrNull()
     }
 

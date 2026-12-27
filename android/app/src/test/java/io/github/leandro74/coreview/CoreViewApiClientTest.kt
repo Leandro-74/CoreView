@@ -117,4 +117,13 @@ class CoreViewApiClientTest {
         val req2 = server.takeRequest().body.readUtf8()
         assertTrue(req2.contains(""""device_class":"android_fgs""""))
     }
+
+    @Test
+    fun rejectsUnsafeDeviceId() = runTest {
+        val base = server.url("/").toString().trimEnd('/')
+        assertTrue(client.getDevice(base, true, "tok", "..").isFailure)
+        assertTrue(client.getDevice(base, true, "tok", "a/b").isFailure)
+        assertTrue(client.getDeviceReports(base, true, "tok", "dev?x=1").isFailure)
+        assertTrue(client.getDeviceTimeline(base, true, "tok", " ").isFailure)
+    }
 }

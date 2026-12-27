@@ -78,9 +78,6 @@ fun LocalAgentScreen(
             onScanned = { payload ->
                 serverUrl = payload.server
                 code = payload.code
-                if (payload.server.startsWith("http://")) {
-                    allowHttp = true
-                }
                 showScanner = false
             },
             onDismiss = { showScanner = false },

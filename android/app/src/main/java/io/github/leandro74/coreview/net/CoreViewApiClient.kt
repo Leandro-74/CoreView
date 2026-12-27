@@ -179,16 +179,30 @@ class CoreViewApiClient(
         execute(req, ListSerializer(DeviceStateView.serializer()))
     }
 
+    private fun requireValidDeviceId(deviceId: String): String {
+        require(
+            deviceId.isNotBlank() &&
+                deviceId == deviceId.trim() &&
+                deviceId != "." &&
+                deviceId != ".." &&
+                deviceId.none { it == '/' || it == '\\' || it == '?' || it == '#' || it == '%' || it.isISOControl() },
+        ) {
+            "Invalid device ID"
+        }
+        return deviceId
+    }
+
     suspend fun getDevice(
         baseUrl: String,
         allowPlaintextHttp: Boolean,
         token: String,
         deviceId: String,
     ): Result<DeviceStateView> = runCatching {
+        val cleanId = requireValidDeviceId(deviceId)
         val cleanBase = UrlValidator.validateServerUrl(baseUrl, allowPlaintextHttp).getOrThrow()
         val url = cleanBase.toHttpUrl().newBuilder()
             .addPathSegments("api/v1/devices")
-            .addPathSegment(deviceId)
+            .addPathSegment(cleanId)
             .build()
         val req = Request.Builder()
             .url(url)
@@ -207,10 +221,11 @@ class CoreViewApiClient(
         order: String? = "desc",
         limit: Int? = null,
     ): Result<List<ReportView>> = runCatching {
+        val cleanId = requireValidDeviceId(deviceId)
         val cleanBase = UrlValidator.validateServerUrl(baseUrl, allowPlaintextHttp).getOrThrow()
         val b = cleanBase.toHttpUrl().newBuilder()
             .addPathSegments("api/v1/devices")
-            .addPathSegment(deviceId)
+            .addPathSegment(cleanId)
             .addPathSegment("reports")
         if (!since.isNullOrBlank()) b.addQueryParameter("since", since)
         if (!order.isNullOrBlank()) b.addQueryParameter("order", order)
@@ -232,10 +247,11 @@ class CoreViewApiClient(
         order: String? = "desc",
         limit: Int? = null,
     ): Result<List<TimelineEventView>> = runCatching {
+        val cleanId = requireValidDeviceId(deviceId)
         val cleanBase = UrlValidator.validateServerUrl(baseUrl, allowPlaintextHttp).getOrThrow()
         val b = cleanBase.toHttpUrl().newBuilder()
             .addPathSegments("api/v1/devices")
-            .addPathSegment(deviceId)
+            .addPathSegment(cleanId)
             .addPathSegment("timeline")
         if (!since.isNullOrBlank()) b.addQueryParameter("since", since)
         if (!order.isNullOrBlank()) b.addQueryParameter("order", order)

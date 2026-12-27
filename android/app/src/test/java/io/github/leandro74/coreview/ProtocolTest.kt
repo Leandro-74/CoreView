@@ -41,5 +41,9 @@ class ProtocolTest {
         assertNull(CoreViewProtocol.parseQrPayload("not-json"))
         assertNull(CoreViewProtocol.parseQrPayload("""{"server":"","code":"abc"}"""))
         assertNull(CoreViewProtocol.parseQrPayload("""{"server":"https://cv.example.com"}"""))
+        assertNull(CoreViewProtocol.parseQrPayload("""{"server":"ftp://cv.example.com","code":"abc"}"""))
+        assertNull(CoreViewProtocol.parseQrPayload("""{"server":"https://u:p@cv.example.com","code":"abc"}"""))
+        assertNull(CoreViewProtocol.parseQrPayload("""{"server":"https://cv.example.com","code":"a\nbc"}"""))
+        assertNull(CoreViewProtocol.parseQrPayload("""{"server":"https://cv.example.com","code":"${"a".repeat(2500)}"}"""))
     }
 }
