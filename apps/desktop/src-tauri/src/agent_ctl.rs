@@ -1,6 +1,9 @@
 use crate::api_client::validate_server_url;
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::collections::hash_map::RandomState;
+use std::fs::{self, OpenOptions};
+use std::hash::{BuildHasher, Hasher};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -28,29 +31,70 @@ struct TempSecretFile {
     path: PathBuf,
 }
 
+fn random_u64_pair() -> (u64, u64) {
+    #[cfg(unix)]
+    if let Ok(mut f) = fs::File::open("/dev/urandom") {
+        use std::io::Read;
+        let mut buf = [0u8; 16];
+        if f.read_exact(&mut buf).is_ok() {
+            let a = u64::from_le_bytes(buf[0..8].try_into().unwrap());
+            let b = u64::from_le_bytes(buf[8..16].try_into().unwrap());
+            return (a, b);
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let mut h1 = RandomState::new().build_hasher();
+    h1.write_u64(nanos ^ u64::from(std::process::id()));
+    let mut h2 = RandomState::new().build_hasher();
+    h2.write_u64(nanos.rotate_left(17));
+    (h1.finish(), h2.finish())
+}
+
 impl TempSecretFile {
     fn create(content: &str) -> Result<Self, String> {
-        let dir = dirs::runtime_dir()
+        let base = dirs::runtime_dir()
             .or_else(dirs::cache_dir)
             .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join("coreview-desktop-tmp");
         fs::create_dir_all(&dir).map_err(|e| format!("create temp dir: {e}"))?;
-        let uniq = format!(
-            "coreview-enroll-{}-{}.tmp",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        );
-        let path = dir.join(uniq);
-        fs::write(&path, content.as_bytes()).map_err(|e| format!("write temp secret: {e}"))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
-                .map_err(|e| format!("chmod temp secret: {e}"))?;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+                .map_err(|e| format!("chmod temp dir: {e}"))?;
         }
-        Ok(Self { path })
+        for attempt in 0..5 {
+            let (r1, r2) = random_u64_pair();
+            let uniq = format!(
+                "coreview-enroll-{}-{:016x}{:016x}.tmp",
+                std::process::id(),
+                r1,
+                r2
+            );
+            let path = dir.join(uniq);
+            let mut opts = OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            match opts.open(&path) {
+                Ok(mut f) => {
+                    if let Err(e) = f.write_all(content.as_bytes()).and_then(|_| f.sync_data()) {
+                        let _ = fs::remove_file(&path);
+                        return Err(format!("write temp secret: {e}"));
+                    }
+                    return Ok(Self { path });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 4 => continue,
+                Err(e) => return Err(format!("create temp secret: {e}")),
+            }
+        }
+        Err("create temp secret: failed to allocate unique file".to_string())
     }
 }
 
@@ -147,6 +191,82 @@ pub fn find_agent_binary() -> Option<PathBuf> {
     None
 }
 
+#[cfg(not(target_os = "windows"))]
+fn is_trusted_root_file(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    !meta.file_type().is_symlink()
+        && meta.is_file()
+        && meta.uid() == 0
+        && (meta.mode() & 0o022) == 0
+}
+
+pub fn find_trusted_elevated_agent_binary() -> Option<PathBuf> {
+    #[cfg(not(target_os = "windows"))]
+    {
+        for p in [
+            PathBuf::from("/usr/local/bin/coreview-agent"),
+            PathBuf::from("/usr/bin/coreview-agent"),
+        ] {
+            if is_trusted_root_file(&p) {
+                return Some(p);
+            }
+        }
+        None
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let prog_files = std::env::var_os("ProgramFiles")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+        let default_bin = prog_files.join("CoreView").join("coreview-agent.exe");
+        if default_bin.is_file() {
+            return Some(default_bin);
+        }
+        if let Ok(cur) = std::env::current_exe() {
+            if let Some(parent) = cur.parent() {
+                let sibling = parent.join("coreview-agent.exe");
+                if sibling.is_file() {
+                    if let (Ok(canon_sib), Ok(canon_pf)) =
+                        (fs::canonicalize(&sibling), fs::canonicalize(&prog_files))
+                    {
+                        if canon_sib.starts_with(&canon_pf) {
+                            return Some(canon_sib);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+pub fn validate_device_name(name: Option<&str>) -> Result<Option<String>, String> {
+    let Some(raw) = name else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.len() > 128 {
+        return Err("device name must be at most 128 bytes".to_string());
+    }
+    for c in trimmed.chars() {
+        if c.is_control()
+            || matches!(
+                c,
+                '\'' | '"' | '`' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' | '\u{201C}' | '\u{201D}'
+            )
+        {
+            return Err("device name contains unsupported characters".to_string());
+        }
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
 pub fn read_device_info(data_dir: &Path) -> Option<DeviceJson> {
     let raw = fs::read(data_dir.join("device.json")).ok()?;
     serde_json::from_slice::<DeviceJson>(&raw).ok()
@@ -217,25 +337,107 @@ fn run_capture(mut cmd: Command) -> Result<String, String> {
     Ok(if !stdout.is_empty() { stdout } else { stderr })
 }
 
-#[cfg(target_os = "windows")]
+#[allow(dead_code)]
 fn ps_single_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
+#[allow(dead_code)]
+fn win_argv_quote(arg: &str) -> String {
+    if !arg.is_empty()
+        && !arg
+            .chars()
+            .any(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '"'))
+    {
+        return arg.to_string();
+    }
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    let mut backslashes = 0usize;
+    for ch in arg.chars() {
+        match ch {
+            '\\' => backslashes += 1,
+            '"' => {
+                for _ in 0..(backslashes * 2 + 1) {
+                    out.push('\\');
+                }
+                out.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                for _ in 0..backslashes {
+                    out.push('\\');
+                }
+                backslashes = 0;
+                out.push(ch);
+            }
+        }
+    }
+    for _ in 0..(backslashes * 2) {
+        out.push('\\');
+    }
+    out.push('"');
+    out
+}
+
+#[allow(dead_code)]
+fn encode_ps_utf16le_base64(script: &str) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = if chunk.len() > 1 { chunk[1] } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] } else { 0 };
+        out.push(TABLE[(b0 >> 2) as usize] as char);
+        out.push(TABLE[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(((b1 & 0x0F) << 2) | (b2 >> 6)) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(b2 & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+#[cfg(target_os = "windows")]
+fn system_powershell_exe() -> PathBuf {
+    let root = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe")
+}
+
 #[cfg(target_os = "windows")]
 fn run_elevated_windows(bin: &Path, args: &[String]) -> Result<(), String> {
-    let arg_list = args
+    let joined_args = args
         .iter()
-        .map(|a| ps_single_quote(a))
+        .map(|a| win_argv_quote(a))
         .collect::<Vec<_>>()
-        .join(",");
-    let script = format!(
-        "$p = Start-Process -FilePath {} -ArgumentList @({}) -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
-        ps_single_quote(&bin.to_string_lossy()),
-        arg_list
-    );
-    let mut cmd = Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+        .join(" ");
+    let script = if args.is_empty() {
+        format!(
+            "$p = Start-Process -FilePath {} -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
+            ps_single_quote(&bin.to_string_lossy()),
+        )
+    } else {
+        format!(
+            "$p = Start-Process -FilePath {} -ArgumentList {} -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
+            ps_single_quote(&bin.to_string_lossy()),
+            ps_single_quote(&joined_args)
+        )
+    };
+    let encoded = encode_ps_utf16le_base64(&script);
+    let mut cmd = Command::new(system_powershell_exe());
+    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
     let _ = run_capture(cmd)?;
     Ok(())
 }
@@ -243,8 +445,9 @@ fn run_elevated_windows(bin: &Path, args: &[String]) -> Result<(), String> {
 #[cfg(not(target_os = "windows"))]
 fn run_elevated_linux(bin: &Path, args: &[String], allow_plaintext_http: bool) -> Result<(), String> {
     let mut cmd = Command::new("pkexec");
+    cmd.arg("--");
     if allow_plaintext_http {
-        cmd.arg("env")
+        cmd.arg("/usr/bin/env")
             .arg("COREVIEW_ALLOW_PLAINTEXT_HTTP=1")
             .arg(bin)
             .args(args);
@@ -298,23 +501,33 @@ pub fn enroll_local_agent(
     allow_plaintext_http: bool,
 ) -> Result<LocalAgentStatus, String> {
     let url = validate_server_url(server_url, allow_plaintext_http)?;
+    let validated_name = validate_device_name(device_name)?;
     let trimmed_code = code.trim();
     if trimmed_code.is_empty() {
         return Err("enrollment code is required".to_string());
     }
-    let bin = find_agent_binary().ok_or_else(|| {
-        "coreview-agent binary not found; install it or set COREVIEW_AGENT_BIN".to_string()
-    })?;
     let user_mode = effective_user_mode(requested_user_mode);
+    let bin = if cfg!(target_os = "windows") || !user_mode {
+        find_trusted_elevated_agent_binary().ok_or_else(|| {
+            "coreview-agent binary not found in a trusted system directory".to_string()
+        })?
+    } else {
+        find_agent_binary().ok_or_else(|| {
+            "coreview-agent binary not found; install it or set COREVIEW_AGENT_BIN".to_string()
+        })?
+    };
     let data_dir = default_data_dir(user_mode);
 
     #[cfg(target_os = "windows")]
     {
         let secret_file = TempSecretFile::create(trimmed_code)?;
-        let args = build_enroll_args(url.as_str(), &data_dir, device_name, Some(&secret_file.path));
+        let args = build_enroll_args(
+            url.as_str(),
+            &data_dir,
+            validated_name.as_deref(),
+            Some(&secret_file.path),
+        );
         if allow_plaintext_http {
-            // Pass env inside elevated PowerShell wrapper via Start-Process? Start-Process doesn't forward env on RunAs,
-            // so run powershell wrapper when plaintext opt-in is active.
             let inner = args
                 .iter()
                 .map(|a| ps_single_quote(a))
@@ -325,13 +538,14 @@ pub fn enroll_local_agent(
                 ps_single_quote(&bin.to_string_lossy()),
                 inner
             );
+            let encoded_inner = encode_ps_utf16le_base64(&ps_inner);
             run_elevated_windows(
-                Path::new("powershell.exe"),
+                &system_powershell_exe(),
                 &[
                     "-NoProfile".to_string(),
                     "-NonInteractive".to_string(),
-                    "-Command".to_string(),
-                    ps_inner,
+                    "-EncodedCommand".to_string(),
+                    encoded_inner,
                 ],
             )?;
         } else {
@@ -342,7 +556,7 @@ pub fn enroll_local_agent(
     #[cfg(not(target_os = "windows"))]
     {
         if user_mode {
-            let args = build_enroll_args(url.as_str(), &data_dir, device_name, None);
+            let args = build_enroll_args(url.as_str(), &data_dir, validated_name.as_deref(), None);
             let mut cmd = Command::new(&bin);
             cmd.args(&args);
             cmd.env("COREVIEW_ENROLL_CODE", trimmed_code);
@@ -352,7 +566,12 @@ pub fn enroll_local_agent(
             let _ = run_capture(cmd)?;
         } else {
             let secret_file = TempSecretFile::create(trimmed_code)?;
-            let args = build_enroll_args(url.as_str(), &data_dir, device_name, Some(&secret_file.path));
+            let args = build_enroll_args(
+                url.as_str(),
+                &data_dir,
+                validated_name.as_deref(),
+                Some(&secret_file.path),
+            );
             run_elevated_linux(&bin, &args, allow_plaintext_http)?;
         }
     }
@@ -361,10 +580,16 @@ pub fn enroll_local_agent(
 }
 
 pub fn install_local_service(requested_user_mode: bool) -> Result<LocalAgentStatus, String> {
-    let bin = find_agent_binary().ok_or_else(|| {
-        "coreview-agent binary not found; install it or set COREVIEW_AGENT_BIN".to_string()
-    })?;
     let user_mode = effective_user_mode(requested_user_mode);
+    let bin = if cfg!(target_os = "windows") || !user_mode {
+        find_trusted_elevated_agent_binary().ok_or_else(|| {
+            "coreview-agent binary not found in a trusted system directory".to_string()
+        })?
+    } else {
+        find_agent_binary().ok_or_else(|| {
+            "coreview-agent binary not found; install it or set COREVIEW_AGENT_BIN".to_string()
+        })?
+    };
     let data_dir = default_data_dir(user_mode);
     let args = build_service_args("install", user_mode, Some(&data_dir));
 
@@ -386,10 +611,16 @@ pub fn install_local_service(requested_user_mode: bool) -> Result<LocalAgentStat
 }
 
 pub fn uninstall_local_service(requested_user_mode: bool) -> Result<LocalAgentStatus, String> {
-    let bin = find_agent_binary().ok_or_else(|| {
-        "coreview-agent binary not found; install it or set COREVIEW_AGENT_BIN".to_string()
-    })?;
     let user_mode = effective_user_mode(requested_user_mode);
+    let bin = if cfg!(target_os = "windows") || !user_mode {
+        find_trusted_elevated_agent_binary().ok_or_else(|| {
+            "coreview-agent binary not found in a trusted system directory".to_string()
+        })?
+    } else {
+        find_agent_binary().ok_or_else(|| {
+            "coreview-agent binary not found; install it or set COREVIEW_AGENT_BIN".to_string()
+        })?
+    };
     let args = build_service_args("uninstall", user_mode, None);
 
     #[cfg(target_os = "windows")]
@@ -439,5 +670,31 @@ mod tests {
         assert_eq!(dev.device_id, "d1");
         assert_eq!(dev.fingerprint, "fp1");
         assert_eq!(dev.server_url, "https://cv.example");
+    }
+
+    #[test]
+    fn validates_device_name_and_quoting() {
+        assert_eq!(validate_device_name(None).unwrap(), None);
+        assert_eq!(validate_device_name(Some("  ")).unwrap(), None);
+        assert_eq!(
+            validate_device_name(Some(" my-host_01 ")).unwrap().as_deref(),
+            Some("my-host_01")
+        );
+        assert!(validate_device_name(Some("bad'name")).is_err());
+        assert!(validate_device_name(Some("bad\"name")).is_err());
+        assert!(validate_device_name(Some("bad`id")).is_err());
+        assert!(validate_device_name(Some("bad\u{2019}quote")).is_err());
+        assert!(validate_device_name(Some("bad\nline")).is_err());
+        assert!(validate_device_name(Some(&"a".repeat(129))).is_err());
+
+        assert_eq!(win_argv_quote("simple"), "simple");
+        assert_eq!(win_argv_quote("a b"), "\"a b\"");
+        assert_eq!(win_argv_quote(r#"C:\dir\"#), r#"C:\dir\"#);
+        assert_eq!(win_argv_quote(r#"C:\Program Files\"#), r#""C:\Program Files\\""#);
+        assert_eq!(win_argv_quote(r#"a\"b"#), r#""a\\\"b""#);
+
+        // "hi" in UTF-16LE base64: 68 00 69 00 -> aABpAA==
+        assert_eq!(encode_ps_utf16le_base64("hi"), "aABpAA==");
+        assert_eq!(encode_ps_utf16le_base64("a"), "YQA=");
     }
 }

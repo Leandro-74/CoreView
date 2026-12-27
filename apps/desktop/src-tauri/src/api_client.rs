@@ -59,6 +59,9 @@ pub fn validate_server_url(raw: &str, allow_plaintext_http: bool) -> Result<Url,
     if !url.username().is_empty() || url.password().is_some() {
         return Err("server URL must not contain embedded credentials".to_string());
     }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err("server URL must not contain a query string or fragment".to_string());
+    }
     let host = url
         .host_str()
         .ok_or_else(|| "server URL must include a host".to_string())?;
@@ -236,12 +239,26 @@ pub async fn list_devices(
     send_json(Method::GET, url, Some(token), None).await
 }
 
+pub fn validate_path_id(id: &str) -> Result<&str, String> {
+    if id.is_empty()
+        || id != id.trim()
+        || id == "."
+        || id == ".."
+        || id.chars()
+            .any(|c| matches!(c, '/' | '\\' | '?' | '#' | '%') || c.is_control())
+    {
+        return Err("invalid identifier".to_string());
+    }
+    Ok(id)
+}
+
 pub async fn get_device(
     base_url: &str,
     allow_http: bool,
     token: &str,
     id: &str,
 ) -> Result<Value, ApiError> {
+    let id = validate_path_id(id)?;
     let url = build_endpoint(base_url, allow_http, &["api", "v1", "devices", id], &[])?;
     send_json(Method::GET, url, Some(token), None).await
 }
@@ -252,6 +269,7 @@ pub async fn get_device_widgets(
     token: &str,
     id: &str,
 ) -> Result<Value, ApiError> {
+    let id = validate_path_id(id)?;
     let url = build_endpoint(
         base_url,
         allow_http,
@@ -270,6 +288,7 @@ pub async fn get_reports(
     order: Option<&str>,
     limit: Option<u32>,
 ) -> Result<Value, ApiError> {
+    let id = validate_path_id(id)?;
     let limit_str = limit.map(|n| n.to_string()).unwrap_or_default();
     let url = build_endpoint(
         base_url,
@@ -293,6 +312,7 @@ pub async fn get_timeline(
     order: Option<&str>,
     limit: Option<u32>,
 ) -> Result<Value, ApiError> {
+    let id = validate_path_id(id)?;
     let limit_str = limit.map(|n| n.to_string()).unwrap_or_default();
     let url = build_endpoint(
         base_url,
@@ -346,6 +366,16 @@ mod tests {
         assert!(validate_server_url("http://192.168.1.10:8080", true).is_ok());
         assert!(validate_server_url("ftp://example.com", true).is_err());
         assert!(validate_server_url("https://user:pass@example.com", false).is_err());
+        assert!(validate_server_url("https://example.com?foo=bar", false).is_err());
+        assert!(validate_server_url("https://example.com#frag", false).is_err());
+
+        assert!(validate_path_id("dev-123_abc").is_ok());
+        assert!(validate_path_id("").is_err());
+        assert!(validate_path_id(".").is_err());
+        assert!(validate_path_id("..").is_err());
+        assert!(validate_path_id("a/b").is_err());
+        assert!(validate_path_id("a?x=1").is_err());
+        assert!(validate_path_id("dev%2f1").is_err());
     }
 
     #[tokio::test]

@@ -4,7 +4,6 @@
   "description": "Default capabilities for CoreView desktop main window",
   "windows": ["main"],
   "permissions": [
-    "core:default",
-    "opener:default"
+    "core:default"
   ]
 }

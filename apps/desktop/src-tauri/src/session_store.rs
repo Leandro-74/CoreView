@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const KEYRING_SERVICE: &str = "coreview-desktop";
@@ -36,22 +37,51 @@ fn ensure_private_dir(dir: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("set config dir permissions: {e}"))?;
     }
     Ok(())
 }
 
 fn write_private_file(path: &Path, data: &[u8]) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, data).map_err(|e| format!("write temp file: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("set file permissions: {e}"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "invalid config file path".to_string())?;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file");
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    for attempt in 0..5 {
+        let tmp = parent.join(format!(".{name}.tmp.{}.{}.{}", std::process::id(), nanos, attempt));
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        match opts.open(&tmp) {
+            Ok(mut f) => {
+                if let Err(e) = f.write_all(data).and_then(|_| f.sync_data()) {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(format!("write temp file: {e}"));
+                }
+                drop(f);
+                if let Err(e) = fs::rename(&tmp, path) {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(format!("rename config file: {e}"));
+                }
+                return Ok(());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 4 => continue,
+            Err(e) => return Err(format!("create temp file: {e}")),
+        }
     }
-    fs::rename(&tmp, path).map_err(|e| format!("rename config file: {e}"))?;
-    Ok(())
+    Err("create temp file: failed to allocate unique name".to_string())
 }
 
 pub fn save_session(meta: &SavedSessionMeta, token: &str) -> Result<(), String> {
