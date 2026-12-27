@@ -28,6 +28,8 @@ type Collector struct {
 	bootID       string
 	agentStartID string
 	prevTimes    *cpu.TimesStat
+	prevPerCore  []cpu.TimesStat
+	hw           hardwareState
 }
 
 // New returns a Collector for the running OS (Linux or Windows).
@@ -63,6 +65,7 @@ func (c *Collector) Collect() protocol.Report {
 		rep.UptimeSecs = uptime
 	}
 	rep.CPUPercent = c.cpuPercent()
+	rep.CPUPerCorePercent = c.cpuPerCorePercent()
 	if vm, err := mem.VirtualMemory(); err == nil && vm != nil {
 		rep.MemoryPercent = sanitizePercent(vm.UsedPercent)
 	}
@@ -87,6 +90,7 @@ func (c *Collector) Collect() protocol.Report {
 	if avg, err := load.Avg(); err == nil && avg != nil {
 		rep.LoadAvg1 = sanitizeNonNeg(avg.Load1)
 	}
+	c.collectHardware(&rep)
 	return rep
 }
 
@@ -130,11 +134,43 @@ func (c *Collector) cpuPercent() *float64 {
 	}
 	prev := c.prevTimes
 	c.prevTimes = &cur
-	totalDelta := totalCPUTime(cur) - totalCPUTime(*prev)
+	return cpuBusyPercent(cur, *prev)
+}
+
+func cpuBusyPercent(cur, prev cpu.TimesStat) *float64 {
+	totalDelta := totalCPUTime(cur) - totalCPUTime(prev)
 	if totalDelta <= 0 {
 		return nil
 	}
 	idleDelta := (cur.Idle + cur.Iowait) - (prev.Idle + prev.Iowait)
 	pct := 100 * (1 - idleDelta/totalDelta)
 	return sanitizePercent(pct)
+}
+
+func (c *Collector) cpuPerCorePercent() []float64 {
+	times, err := cpu.Times(true)
+	if err != nil || len(times) == 0 {
+		return nil
+	}
+	if len(times) > 512 {
+		times = times[:512]
+	}
+	if len(c.prevPerCore) != len(times) {
+		c.prevPerCore = make([]cpu.TimesStat, len(times))
+		copy(c.prevPerCore, times)
+		return nil
+	}
+	out := make([]float64, len(times))
+	valid := 0
+	for i := range times {
+		if p := cpuBusyPercent(times[i], c.prevPerCore[i]); p != nil {
+			out[i] = *p
+			valid++
+		}
+	}
+	copy(c.prevPerCore, times)
+	if valid == 0 {
+		return nil
+	}
+	return out
 }
