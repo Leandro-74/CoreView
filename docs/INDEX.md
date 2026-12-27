@@ -1,7 +1,8 @@
 # Documentation index
 
 - `ARCHITECTURE.md` — draft concept, components, invariants under study, and open decisions.
-- `adr/` — accepted architecture decision records (ADR-0001–ADR-0006, one file per ADR).
+- `adr/` — accepted architecture decision records (ADR-0001–ADR-0007, one file per ADR).
+- `EXTENSIONS.md` — local agent extensions protocol, manifest schema, and declarative widget blocks (ADR-0007).
 - `PITFALLS.md` — curated operational and platform gotchas, causes, and preventions.
 - `ROADMAP.md` — work breakdown: parts, dependencies, file ownership, and conflict-avoidance rules.
 - `CONTRACT.md` — frozen device-state model, timeline events, per-class timers, and read API shapes (#6).

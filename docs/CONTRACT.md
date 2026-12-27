@@ -185,6 +185,16 @@ the bare-array `GET /api/v1/admin/devices` with its current fields
 `GET`/`PUT /api/v1/admin/settings` (`report_interval_seconds`
 1–3600, default 1).
 
+Additive v1 additions governed by ADR-0007:
+- Optional hardware telemetry fields on `Report` (`cpu_per_core_percent`,
+  `cpu_temp_c`, `cpu_power_w`, `cpu_freq_mhz`, `gpus[]`) and extension
+  samples (`extensions`, `extensions_hash`, plus `Ack.sync_extensions`).
+- `PUT /api/v1/agent/extensions` (Ed25519-signed manifest sync) and
+  `GET /api/v1/devices/{id}/extensions`.
+- `GET /api/v1/devices/{id}/widgets` and
+  `PUT`/`DELETE /api/v1/admin/devices/{id}/widgets` for per-device
+  dashboard widget layout persistence.
+
 Deferred decisions this contract opens but does not settle:
 agent-originated service probes (HTTP/TCP/ping) are **out of the
 MVP** — a future opt-in per-device capability needs a contract

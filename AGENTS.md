@@ -77,8 +77,14 @@ passing probe is recorded there.
 - The agent must be lightweight and must work behind NAT/firewalls
   (it initiates outbound connections; the server must not require
   inbound connections to devices).
-- Telemetry collection must be data-minimal by default; anything beyond
-  basic health/host metrics must be opt-in per device.
+- Telemetry collection must be data-minimal by default: aggregate CPU,
+  detailed CPU health sensors (per-core utilization, temperature, power,
+  frequency), GPU health sensors (utilization, power, frequency, VRAM,
+  temperature), memory, root disk usage, aggregate network counters,
+  uptime, load average, and battery (where applicable). Process lists,
+  command lines, per-connection flows, locations, and custom extensions
+  are never collected by default (custom extensions remain opt-in locally
+  under `extensions.d/`).
 - Security is a release blocker, not a later phase: plaintext HTTP only
   on loopback or behind an explicit operator opt-in; enrollment codes
   and credentials are hashed at rest and never logged; the agent holds
