@@ -9,8 +9,10 @@ web dashboard GUI (`internal/webui/`, #4) and a Linux/Windows agent.
 Decisions D1–D5 and D7 are accepted in `docs/adr/` (ADR-0001 transport,
 ADR-0002 stack, ADR-0003 enrollment, ADR-0004 storage, ADR-0005 client
 apps and service architecture); ADR-0006 (#35) accepts the optional
-backward-compatible `device_class` hint on `POST /api/v1/enroll`; D6
-remains open. The P1 contract (#6) is
+backward-compatible `device_class` hint on `POST /api/v1/enroll`;
+ADR-0007 (#37) defines detailed CPU/multi-GPU hardware telemetry, the
+local agent extensions protocol, and the unified per-device widget
+dashboard; D6 remains open. The P1 contract (#6) is
 frozen in `docs/CONTRACT.md` (contact/cause/evidence axes, hybrid
 events, per-class timers, read API shapes; agent probes deferred from
 the MVP). Tiered retention, metric rollups, hourly cleanup, and
@@ -85,6 +87,29 @@ profile/packaging polish (#31, #32) have landed on `main`:
   Android"` CPU subtitle across WebUI, Desktop UI, and Android UI.
 - `#36`: Bumped desktop and Android versions to `0.2.2`, cut
   `CHANGELOG.md` `0.2.2`, and published release `v0.2.2`.
+- `#37`: Added ADR-0007 (`docs/adr/0007-extensions-and-widgets.md`) and
+  `docs/EXTENSIONS.md`, and updated `AGENTS.md`, `docs/CONTRACT.md`,
+  and `docs/INDEX.md`.
+- `#38`: Added first-class detailed CPU telemetry (`cpu_per_core_percent`,
+  `cpu_temp_c`, `cpu_power_w`, `cpu_freq_mhz`) and multi-GPU telemetry
+  (`gpus[]`: utilization, power, clock, VRAM, temperature) across
+  `internal/protocol`, Linux/Windows collectors (`sysfs`/`hwmon`/`powercap`/`drm`/
+  `nvidia-smi` on Linux; `powrprof`/`nvml.dll`/`nvidia-smi`/WMI +
+  read-only LibreHardwareMonitor/OpenHardwareMonitor fallback on Windows),
+  SQLite storage, 5m/1h rollups, threshold alert evaluation, and Read API.
+- `#39`: Added local agent extensions protocol under `<data-dir>/extensions.d/`
+  (`-extensions-dir`, `oneshot` and `persistent` NDJSON runners, Unix
+  permission/symlink checks, reference `examples/extensions/example-temp/`),
+  Ed25519-signed `PUT /api/v1/agent/extensions` manifest sync triggered
+  on boot and `Ack.sync_extensions`, `GET /api/v1/devices/{id}/extensions`,
+  and 5m/1h rollups + `ext.<id>.<metric>` alert rules.
+- `#40`: Added server-persisted per-device widget layout API
+  (`GET /api/v1/devices/{id}/widgets`, `PUT`/`DELETE /api/v1/admin/devices/{id}/widgets`),
+  unified the device Overview (retiring the separate Metrics tab) with
+  add/remove/reorder/1x-2x widget editing and declarative extension block
+  rendering (`stat`, `progress`, `bar_grid`, `timeseries`, `key_value`) in
+  `internal/webui/`, and updated the Desktop Tauri app (`apps/desktop/`)
+  to render unified read-only widgets (`get_device_widgets`).
 
 The project is licensed under Apache-2.0. macOS and iOS are out of scope
 (maintainer decision). The project is published at
@@ -95,6 +120,7 @@ current system for this session is Arch Linux.
 
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
+| Arch Linux (Go + Rust + JS + Windows cross-build) | #37–#40 (`50c2e1f`, 2026-12-27) | `go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `go test -race -count=1 ./...`, `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`, `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (5/5), `node --check` on WebUI and Desktop JS modules | Pass on Arch Linux and Windows cross-compile. Live Windows hardware sensor probes (`nvml.dll`, `powrprof`, WMI LHM/OHM) and Android widget parity (#41) remain unverified on physical target hardware |
 | Arch Linux + GitHub Actions (Linux, Windows, Android) | #36 / `v0.2.2` (`f94d38a`, tag `v0.2.2`, 2026-12-26) | Local Arch Linux: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (5/5), `cargo check`, `go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...`, `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...`, `go test -race -count=1 ./...`; GitHub Actions CI run `52025565980` (`check` `1m4s`, `desktop (ubuntu-latest)` `1m15s`, `desktop (windows-latest)` `1m41s`, `android` `1m31s`); GitHub Actions Release run `52025807494` (`docker` `44s`, `artifacts` `1m25s`, `android` `1m11s`, `desktop (ubuntu-latest)` `5m59s`, `desktop (windows-latest)` `7m41s`) | Pass on Arch Linux, all 4 CI jobs, and all 5 `v0.2.2` Release jobs (13 clean assets published on `v0.2.2` plus `ghcr.io/leandro-74/coreview-server:v0.2.2`; binaries/APK unsigned pending maintainer signing keys). Remaining unverified on physical target hardware: upgrading VPS to `v0.2.2` and testing fresh Android enroll (`android_economical`/`android_fgs`) with `v0.2.2` APK, live Windows `v0.2.2` installer & post-#27 SCM/ACL checks, and multi-day Android OEM gap measurements (#15) |
 | Arch Linux + GitHub Actions (Linux, Windows, Android) | #35 (`eba9b18`, 2026-12-26) | Local Arch Linux + GitHub Actions CI run `52021612096` (all 4 CI jobs) | Pass |
 | Arch Linux + GitHub Actions (Linux, Windows, Android) | #34 / `v0.2.1` (`d21db7a`, tag `v0.2.1`, 2026-12-26) | Local Arch Linux + CI run `52007617888` + Release run `52007830688` (`13` clean assets + Docker) | Pass (live VPS oracle/Caddy setup reported working by maintainer) |
@@ -119,22 +145,28 @@ stay in local configuration only (see `AGENTS.md`).
 
 - P0 (#1, #5), P1 (#6), P2 (#7), P3 (#8), P4 (#9), P5 (#2), P6 (#10),
   P7 (#11), P8 (#12), P9 (#13), P10 (#4, #16–#19), P11 (#14),
-  P12 (#30), #20–#36, releases `v0.2.0`–`v0.2.2`, ADR-0005, and
-  ADR-0006 are complete on `main`.
+  P12 (#30), #20–#40, releases `v0.2.0`–`v0.2.2`, ADR-0005, ADR-0006, and
+  ADR-0007 are complete on `main`.
 - P13 (#15): Android app (`android/`) implemented, localized (`en`/`pt-BR`),
   unit-tested, and APK-built in CI (`v0.2.2` release asset published);
   remains open pending physical multi-day OEM gap measurements.
+- `#41`: Android parity for unified widgets, detailed CPU/multi-GPU, and
+  declarative extension blocks (follow-up after `#40`).
 
 ## Next steps
 
 - Physical-device verification:
+  - Test `#38`–`#40` on physical Windows hardware (live `nvml.dll`,
+    `powrprof`, WMI LibreHardwareMonitor/OpenHardwareMonitor sensors,
+    and Desktop UI) plus `#27` SCM/ACL checks.
   - Upgrade VPS to `v0.2.2` via `sudo ./install-vps.sh` and test `v0.2.2`
-    desktop installers on Linux/Windows and #27 SCM/ACL checks on the
-    maintainer's Windows notebook.
+    desktop installers on Linux/Windows.
   - Sideload/test the `v0.2.2` Android APK on ≥2 physical Android OEM
     devices, verify automatic `android_economical` / `android_fgs`
     assignment on fresh enroll, and record multi-day gap measurements to
     close #15.
+- Implement `#41` (Android Jetpack Compose parity for unified widgets,
+  detailed CPU/GPU, and declarative extensions).
 - Maintainer signing keys (optional future release hardening): configure
   GPG (`COREVIEW_GPG_*`), Authenticode, and Android release keystore
   (`COREVIEW_ANDROID_KEYSTORE_*`) secrets.
