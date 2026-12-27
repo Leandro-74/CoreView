@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ func TestDeviceWidgetsLayoutAndCatalog(t *testing.T) {
 
 	// Create user + viewer bearer token.
 	sResp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
+		setupPayload("operator", "CoreView-Pass1!"), nil, nil)
 	if sResp.StatusCode != http.StatusCreated {
 		t.Fatalf("setup = %d", sResp.StatusCode)
 	}
@@ -169,5 +170,49 @@ func TestDeviceWidgetsLayoutAndCatalog(t *testing.T) {
 	aDel.Body.Close()
 	if view.Customized {
 		t.Fatal("expected Customized=false after DELETE")
+	}
+}
+
+func TestExtensionSyncRejectsReplay(t *testing.T) {
+	now := time.Now().UTC()
+	st, err := store.Open(filepath.Join(t.TempDir(), "extsync.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	srv, err := New(Config{Store: st, AdminToken: testAdminToken, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	deviceID, priv, _ := enrollAgent(t, ts, createCode(t, ts), "ext-box")
+	body, _ := json.Marshal(protocol.ExtensionSyncRequest{Extensions: nil})
+
+	send := func(tsNano int64) int {
+		req, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/v1/agent/extensions", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(protocol.HeaderDeviceID, deviceID)
+		req.Header.Set(protocol.HeaderTimestamp, strconv.FormatInt(tsNano, 10))
+		req.Header.Set(protocol.HeaderSignature, protocol.SignExtensionSync(priv, deviceID, tsNano, body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	ts1 := now.UnixNano()
+	if st := send(ts1); st != http.StatusOK {
+		t.Fatalf("initial sync = %d, want 200", st)
+	}
+	if st := send(ts1); st != http.StatusUnauthorized {
+		t.Fatalf("replayed sync = %d, want 401", st)
+	}
+	if st := send(ts1 + 1); st != http.StatusOK {
+		t.Fatalf("monotonic follow-up sync = %d, want 200", st)
 	}
 }

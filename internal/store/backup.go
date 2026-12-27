@@ -18,25 +18,35 @@ func (s *Store) Backup(dest string) error {
 	if dest == "" {
 		return errors.New("backup destination is empty")
 	}
-	if _, err := os.Stat(dest); err == nil {
+	if _, err := os.Lstat(dest); err == nil {
 		return fmt.Errorf("backup destination already exists: %s", dest)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if dir := filepath.Dir(dest); dir != "" && dir != "." {
+	dir := filepath.Dir(dest)
+	if dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
 	}
-	// VACUUM INTO takes a string literal path; escape single quotes.
-	literal := "'" + strings.ReplaceAll(dest, "'", "''") + "'"
-	if _, err := s.db.Exec("VACUUM INTO " + literal); err != nil {
-		return fmt.Errorf("vacuum into: %w", err)
-	}
-	if err := os.Chmod(dest, 0o600); err != nil {
+	tmpDir, err := os.MkdirTemp(dir, ".coreview-backup-*")
+	if err != nil {
 		return err
 	}
-	return nil
+	defer os.RemoveAll(tmpDir)
+	tmpFile := filepath.Join(tmpDir, "backup.db")
+	if _, err := s.db.Exec("VACUUM INTO ?", tmpFile); err != nil {
+		return fmt.Errorf("vacuum into: %w", err)
+	}
+	if err := os.Chmod(tmpFile, 0o600); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(dest); err == nil {
+		return fmt.Errorf("backup destination already exists: %s", dest)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Rename(tmpFile, dest)
 }
 
 // RestoreFile validates src as a CoreView SQLite database

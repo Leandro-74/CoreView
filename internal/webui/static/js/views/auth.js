@@ -63,6 +63,11 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
                 <label class="field-label" for="auth-confirm">${esc(t("auth.confirm_password"))}</label>
                 <input class="input" id="auth-confirm" name="confirm" type="password" autocomplete="new-password" required>
               </div>
+              <div class="field">
+                <label class="field-label" for="auth-admin-token">${esc(t("auth.admin_token"))}</label>
+                <input class="input" id="auth-admin-token" name="admin_token" type="password" autocomplete="off" spellcheck="false" required>
+                <span class="field-hint">${esc(t("auth.admin_token_hint"))}</span>
+              </div>
             ` : ""}
 
             <div class="field-error" id="auth-error" role="alert" aria-live="polite"></div>
@@ -82,6 +87,7 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
     const u = container.querySelector("#auth-username")?.value || "";
     const p = container.querySelector("#auth-password")?.value || "";
     const c = container.querySelector("#auth-confirm")?.value || "";
+    const tok = container.querySelector("#auth-admin-token")?.value || "";
     renderAuthView(container, { setupRequired, onAuthenticated });
     const nu = container.querySelector("#auth-username");
     if (nu) nu.value = u;
@@ -92,6 +98,8 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
     }
     const nc = container.querySelector("#auth-confirm");
     if (nc) nc.value = c;
+    const nt = container.querySelector("#auth-admin-token");
+    if (nt) nt.value = tok;
     if (focusSelector) container.querySelector(focusSelector)?.focus();
   };
 
@@ -120,6 +128,7 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
   const form = container.querySelector("#auth-form");
   const userInput = container.querySelector("#auth-username");
   const confirmInput = container.querySelector("#auth-confirm");
+  const adminTokenInput = container.querySelector("#auth-admin-token");
   const errEl = container.querySelector("#auth-error");
   const submitBtn = container.querySelector("#auth-submit");
 
@@ -151,6 +160,11 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
         confirmInput.focus();
         return;
       }
+      if (!adminTokenInput || !adminTokenInput.value.trim()) {
+        errEl.textContent = t("auth.err_admin_token");
+        adminTokenInput?.focus();
+        return;
+      }
     } else if (!username || !password) {
       errEl.textContent = t("auth.err_invalid");
       (!username ? userInput : pwInput).focus();
@@ -162,7 +176,7 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
     submitBtn.textContent = setupRequired ? t("auth.creating_account") : t("auth.signing_in");
     try {
       const res = setupRequired
-        ? await api.setup(username, password)
+        ? await api.setup(username, password, adminTokenInput.value.trim())
         : await api.login(username, password);
       await onAuthenticated({ username: res.username, via: "session" });
     } catch (err) {
@@ -171,8 +185,8 @@ export function renderAuthView(container, { setupRequired, onAuthenticated }) {
       } else if (err instanceof ApiError && err.status === 409) {
         await onAuthenticated(null, { reloadStatus: true });
       } else if (err instanceof ApiError && err.status === 401) {
-        errEl.textContent = t("auth.err_invalid");
-        pwInput.focus();
+        errEl.textContent = setupRequired ? t("auth.err_admin_token") : t("auth.err_invalid");
+        (setupRequired ? adminTokenInput : pwInput)?.focus();
       } else {
         errEl.textContent = err.message || t("common.unknown_error");
       }

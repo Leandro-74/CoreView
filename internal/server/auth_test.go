@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,15 @@ func sessionCookie(t *testing.T, resp *http.Response) *http.Cookie {
 	return nil
 }
 
+func setupPayload(username, password string) []byte {
+	b, _ := json.Marshal(map[string]string{
+		"username":    username,
+		"password":    password,
+		"admin_token": testAdminToken,
+	})
+	return b
+}
+
 func TestAuthSetupLoginMeLogout(t *testing.T) {
 	now := time.Now().UTC()
 	_, ts, st := setupWithClock(t, func() time.Time { return now })
@@ -60,14 +70,14 @@ func TestAuthSetupLoginMeLogout(t *testing.T) {
 	resp.Body.Close()
 
 	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"Operator","password":"short"}`), nil, nil)
+		setupPayload("Operator", "short"), nil, nil)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("weak password setup = %d, want 400", resp.StatusCode)
 	}
 	resp.Body.Close()
 
 	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"Operator","password":"CoreView-Pass1!"}`), nil, nil)
+		setupPayload("Operator", "CoreView-Pass1!"), nil, nil)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("setup = %d, want 201", resp.StatusCode)
 	}
@@ -94,7 +104,7 @@ func TestAuthSetupLoginMeLogout(t *testing.T) {
 	}
 
 	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"other","password":"CoreView-Pass2!"}`), nil, nil)
+		setupPayload("other", "CoreView-Pass2!"), nil, nil)
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("second setup = %d, want 409", resp.StatusCode)
 	}
@@ -129,7 +139,7 @@ func TestAuthLoginGenericErrorsAndThrottling(t *testing.T) {
 	now := time.Now().UTC()
 	_, ts, _ := setupWithClock(t, func() time.Time { return now })
 	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"victim","password":"CoreView-Pass1!"}`), nil, nil)
+		setupPayload("victim", "CoreView-Pass1!"), nil, nil)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("setup = %d", resp.StatusCode)
@@ -165,7 +175,7 @@ func TestAuthSessionExpiryIdleAndAbsolute(t *testing.T) {
 	now := time.Now().UTC()
 	_, ts, _ := setupWithClock(t, func() time.Time { return now })
 	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
+		setupPayload("operator", "CoreView-Pass1!"), nil, nil)
 	cookie := sessionCookie(t, resp)
 	resp.Body.Close()
 
@@ -201,7 +211,7 @@ func TestAuthPasswordRotationAndCSRF(t *testing.T) {
 	now := time.Now().UTC()
 	_, ts, st := setupWithClock(t, func() time.Time { return now })
 	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
+		setupPayload("operator", "CoreView-Pass1!"), nil, nil)
 	cookieA := sessionCookie(t, resp)
 	resp.Body.Close()
 
@@ -276,7 +286,7 @@ func TestAuthAgentsUnaffected(t *testing.T) {
 	now := time.Now().UTC()
 	_, ts, _ := setupWithClock(t, func() time.Time { return now })
 	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
+		setupPayload("operator", "CoreView-Pass1!"), nil, nil)
 	resp.Body.Close()
 
 	deviceID, priv, _ := enrollAgent(t, ts, createCode(t, ts), "agentdev")
@@ -308,7 +318,7 @@ func TestAuthStatus(t *testing.T) {
 	}
 
 	resp = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
+		setupPayload("operator", "CoreView-Pass1!"), nil, nil)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("setup = %d, want 201", resp.StatusCode)
 	}
@@ -355,7 +365,7 @@ func TestPasswordChangeRateLimit(t *testing.T) {
 	now := time.Now().UTC()
 	_, ts, _ := setupWithClock(t, func() time.Time { return now })
 	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
+		setupPayload("operator", "CoreView-Pass1!"), nil, nil)
 	cookie := sessionCookie(t, resp)
 	resp.Body.Close()
 
@@ -388,7 +398,7 @@ func TestViewerLoginScopeAndReadOnlyBoundary(t *testing.T) {
 	_, ts, st := setupWithClock(t, func() time.Time { return now })
 
 	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
+		setupPayload("operator", "CoreView-Pass1!"), nil, nil)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("setup = %d", resp.StatusCode)
 	}
@@ -529,7 +539,7 @@ func TestViewerSessionExpiryLogoutAndPasswordRevocation(t *testing.T) {
 	_, ts, _ := setupWithClock(t, func() time.Time { return now })
 
 	resp := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
-		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
+		setupPayload("operator", "CoreView-Pass1!"), nil, nil)
 	adminCookie := sessionCookie(t, resp)
 	resp.Body.Close()
 
@@ -608,5 +618,68 @@ func TestViewerSessionExpiryLogoutAndPasswordRevocation(t *testing.T) {
 	now = now.Add(5*24*time.Hour + time.Minute)
 	if st := meStatus(tokAbs); st != http.StatusUnauthorized {
 		t.Fatalf("viewer token survived 30d absolute = %d, want 401", st)
+	}
+}
+
+func TestAuthSetupRequiresAdminToken(t *testing.T) {
+	now := time.Now().UTC()
+	_, ts, _ := setupWithClock(t, func() time.Time { return now })
+
+	// Missing admin_token -> 401.
+	r := authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil, nil)
+	r.Body.Close()
+	if r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("setup without admin_token = %d, want 401", r.StatusCode)
+	}
+
+	// Wrong admin_token -> 401.
+	r = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"operator","password":"CoreView-Pass1!","admin_token":"wrong-token-value"}`), nil, nil)
+	r.Body.Close()
+	if r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("setup with wrong admin_token = %d, want 401", r.StatusCode)
+	}
+
+	// Bearer admin token works even without admin_token in JSON body.
+	r = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"operator","password":"CoreView-Pass1!"}`), nil,
+		map[string]string{"Authorization": "Bearer " + testAdminToken})
+	r.Body.Close()
+	if r.StatusCode != http.StatusCreated {
+		t.Fatalf("setup with bearer token = %d, want 201", r.StatusCode)
+	}
+
+	// After setup completes, missing admin_token returns 401 (not 409) so
+	// unauthenticated probes cannot distinguish configuration state.
+	r = authDo(t, ts, http.MethodPost, "/api/v1/auth/setup",
+		[]byte(`{"username":"other","password":"CoreView-Pass2!"}`), nil, nil)
+	r.Body.Close()
+	if r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("post-setup unauthenticated probe = %d, want 401", r.StatusCode)
+	}
+}
+
+func TestAuthLimiterFailClosed(t *testing.T) {
+	now := time.Now().UTC()
+	lim := newAuthLimiter(func() time.Time { return now })
+	if !lim.allow("login-user:victim", 2, time.Minute) {
+		t.Fatal("initial allow failed")
+	}
+	for i := 0; i < maxLimiterEntries-1; i++ {
+		if !lim.allow("noise:"+strconv.Itoa(i), 5, time.Minute) {
+			t.Fatalf("fill failed at %d", i)
+		}
+	}
+	// Table is at capacity with active windows; new key must fail closed.
+	if lim.allow("new-key", 5, time.Minute) {
+		t.Fatal("authLimiter allowed new key over capacity instead of failing closed")
+	}
+	// Existing victim counter must NOT have been evicted.
+	if !lim.allow("login-user:victim", 2, time.Minute) {
+		t.Fatal("second allow for existing victim failed")
+	}
+	if lim.allow("login-user:victim", 2, time.Minute) {
+		t.Fatal("existing victim rate limit was bypassed/evicted")
 	}
 }

@@ -143,26 +143,51 @@ func anyWindowCovers(windows []MaintenanceWindow, at time.Time) bool {
 // device wall clock advanced far more than uptime across the same
 // boot/start; network is probable when the first post-gap sample is
 // a backfilled spool entry collected long before it was ingested.
-func classifyGap(prev, curr ReportRow, th Thresholds) (cause, confidence string, isSuspend bool) {
-	if prev.Report.BootID != curr.Report.BootID {
+func classifyGap(prev, curr timelineReportMeta, th Thresholds) (cause, confidence string, isSuspend bool) {
+	if prev.BootID != curr.BootID {
 		return CauseReboot, ConfidenceProbable, false
 	}
-	if prev.Report.AgentStartID != curr.Report.AgentStartID {
+	if prev.AgentStartID != curr.AgentStartID {
 		return CauseAgentRestartedSameBoot, ConfidenceProbable, false
 	}
-	if !prev.Report.CollectedAt.IsZero() && !curr.Report.CollectedAt.IsZero() {
-		wall := curr.Report.CollectedAt.Sub(prev.Report.CollectedAt)
-		upDelta := int64(curr.Report.UptimeSecs) - int64(prev.Report.UptimeSecs)
+	if !prev.CollectedAt.IsZero() && !curr.CollectedAt.IsZero() {
+		wall := curr.CollectedAt.Sub(prev.CollectedAt)
+		upDelta := int64(curr.UptimeSecs) - int64(prev.UptimeSecs)
 		if upDelta >= 0 && wall > time.Duration(upDelta)*time.Second+2*time.Minute &&
 			wall > th.UnresponsiveAfter {
 			return CauseSuspend, ConfidenceProbable, true
 		}
 	}
-	if !curr.Report.CollectedAt.IsZero() && curr.Report.CollectedAt.After(prev.Report.CollectedAt) &&
-		curr.IngestedAt.Sub(curr.Report.CollectedAt) > th.LateAfter {
+	if !curr.CollectedAt.IsZero() && curr.CollectedAt.After(prev.CollectedAt) &&
+		curr.IngestedAt.Sub(curr.CollectedAt) > th.LateAfter {
 		return CauseNetworkUnreachable, ConfidenceProbable, false
 	}
 	return CauseUnknown, ConfidenceNone, false
+}
+
+type timelineReportMeta struct {
+	IngestedAt   time.Time
+	CollectedAt  time.Time
+	BootID       string
+	AgentStartID string
+	Seq          uint64
+	UptimeSecs   uint64
+}
+
+const timelineReportColumns = `ingested_at, boot_id, agent_start_id, seq, collected_at, uptime_seconds`
+
+func scanTimelineReportMeta(row interface{ Scan(...any) error }) (timelineReportMeta, error) {
+	var m timelineReportMeta
+	var ingestedAt string
+	var collectedAt sql.NullString
+	if err := row.Scan(&ingestedAt, &m.BootID, &m.AgentStartID, &m.Seq, &collectedAt, &m.UptimeSecs); err != nil {
+		return timelineReportMeta{}, err
+	}
+	m.IngestedAt, _ = time.Parse(time.RFC3339Nano, ingestedAt)
+	if collectedAt.Valid {
+		m.CollectedAt, _ = time.Parse(time.RFC3339Nano, collectedAt.String)
+	}
+	return m, nil
 }
 
 var timelineTypeOrder = map[string]int{
@@ -198,63 +223,67 @@ func (s *Store) Timeline(deviceID string, from, to time.Time, serverBoot time.Ti
 		return nil, err
 	}
 	// Predecessor: latest report ingested before the window.
-	var prev *ReportRow
+	var prev *timelineReportMeta
 	prows, err := s.db.Query(`
-		SELECT `+reportColumns+` FROM reports
+		SELECT `+timelineReportColumns+` FROM reports
 		WHERE device_id = ? AND ingested_at < ?
 		ORDER BY ingested_at DESC, seq DESC LIMIT 1`, deviceID, fmtTime(from))
 	if err != nil {
 		return nil, err
 	}
-	prior, err := scanReportRows(prows)
-	prows.Close()
-	if err != nil {
+	if prows.Next() {
+		m, scanErr := scanTimelineReportMeta(prows)
+		if scanErr != nil {
+			prows.Close()
+			return nil, scanErr
+		}
+		prev = &m
+	}
+	if err := prows.Err(); err != nil {
+		prows.Close()
 		return nil, err
 	}
-	if len(prior) > 0 {
-		p := prior[0]
-		prev = &p
-	}
+	prows.Close()
+
 	winRows, err := s.db.Query(`
-		SELECT `+reportColumns+` FROM reports
+		SELECT `+timelineReportColumns+` FROM reports
 		WHERE device_id = ? AND ingested_at >= ? AND ingested_at < ?
 		ORDER BY ingested_at ASC, seq ASC`, deviceID, fmtTime(from), fmtTime(to))
 	if err != nil {
 		return nil, err
 	}
-	win, err := scanReportRows(winRows)
-	winRows.Close()
-	if err != nil {
-		return nil, err
-	}
+	defer winRows.Close()
 
 	var derived []Event
 	recovering := false
 	beats := 0
 	segCause, segConfidence := CauseUnknown, ConfidenceNone
-	for i := range win {
-		curr := win[i]
+	for winRows.Next() {
+		curr, err := scanTimelineReportMeta(winRows)
+		if err != nil {
+			return nil, err
+		}
 		at := curr.IngestedAt
 		if prev == nil {
 			ev := derivedEvent(deviceID, "device_seen", at)
-			ev.Data["boot_id"] = curr.Report.BootID
-			ev.Data["agent_start_id"] = curr.Report.AgentStartID
-			ev.Data["seq"] = float64(curr.Report.Seq)
+			ev.Data["boot_id"] = curr.BootID
+			ev.Data["agent_start_id"] = curr.AgentStartID
+			ev.Data["seq"] = float64(curr.Seq)
 			derived = append(derived, ev)
 		} else {
-			if curr.Report.BootID != prev.Report.BootID {
+			if curr.BootID != prev.BootID {
 				ev := derivedEvent(deviceID, "reboot_detected", at)
 				ev.Cause = CauseReboot
 				ev.Confidence = ConfidenceProbable
-				ev.Data["previous_boot_id"] = prev.Report.BootID
-				ev.Data["boot_id"] = curr.Report.BootID
+				ev.Data["previous_boot_id"] = prev.BootID
+				ev.Data["boot_id"] = curr.BootID
 				derived = append(derived, ev)
-			} else if curr.Report.AgentStartID != prev.Report.AgentStartID {
+			} else if curr.AgentStartID != prev.AgentStartID {
 				ev := derivedEvent(deviceID, "agent_restarted", at)
 				ev.Cause = CauseAgentRestartedSameBoot
 				ev.Confidence = ConfidenceProbable
-				ev.Data["previous_agent_start_id"] = prev.Report.AgentStartID
-				ev.Data["agent_start_id"] = curr.Report.AgentStartID
+				ev.Data["previous_agent_start_id"] = prev.AgentStartID
+				ev.Data["agent_start_id"] = curr.AgentStartID
 				derived = append(derived, ev)
 			}
 			effPrev := prev.IngestedAt
@@ -298,6 +327,9 @@ func (s *Store) Timeline(deviceID string, from, to time.Time, serverBoot time.Ti
 		}
 		p := curr
 		prev = &p
+	}
+	if err := winRows.Err(); err != nil {
+		return nil, err
 	}
 	if prev != nil {
 		gapEnd := to

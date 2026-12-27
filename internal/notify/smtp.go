@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/smtp"
 	"net/textproto"
+	"os"
 	"strings"
 )
 
@@ -170,8 +171,8 @@ func (s *SMTP) dialAndSend(ctx context.Context, addr string, auth smtp.Auth, raw
 			usingTLS = true
 		}
 	}
-	if !usingTLS && s.Username != "" && !isLoopbackHost(s.Host) {
-		return errors.New("smtp relay does not support STARTTLS; refusing plaintext authentication")
+	if !usingTLS && !isLoopbackHost(s.Host) && os.Getenv("COREVIEW_SMTP_ALLOW_INSECURE") != "1" {
+		return errors.New("smtp relay does not support STARTTLS; refusing plaintext connection to non-loopback host")
 	}
 	if auth != nil {
 		if ok, _ := c.Extension("AUTH"); ok {

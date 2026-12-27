@@ -277,9 +277,10 @@ func (s *Server) viewerBearerPrincipal(r *http.Request) (store.SessionUser, stri
 }
 
 type credentialsRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Scope    string `json:"scope,omitempty"`
+	Username   string `json:"username"`
+	Password   string `json:"password"`
+	Scope      string `json:"scope,omitempty"`
+	AdminToken string `json:"admin_token,omitempty"`
 }
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
@@ -301,9 +302,16 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrict(w, r, &req, 4*1024) {
 		return
 	}
-	if !s.limiter.allow("setup:"+remoteIP(r), setupIPLimit, time.Minute) {
+	if !s.authLimiter.allow("setup:"+remoteIP(r), setupIPLimit, time.Minute) {
 		writeError(w, http.StatusTooManyRequests, "rate limited")
 		return
+	}
+	if !s.bearerValid(r) {
+		sum := sha256.Sum256([]byte(req.AdminToken))
+		if req.AdminToken == "" || subtle.ConstantTimeCompare(sum[:], s.adminTokenHash[:]) != 1 {
+			writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
 	}
 	n, err := s.cfg.Store.CountUsers()
 	if err != nil {
@@ -365,11 +373,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	normalized := store.NormalizeUsername(req.Username)
-	if !s.limiter.allow("login-ip:"+remoteIP(r), loginIPLimit, time.Minute) {
+	if !s.authLimiter.allow("login-ip:"+remoteIP(r), loginIPLimit, time.Minute) {
 		writeError(w, http.StatusTooManyRequests, "rate limited")
 		return
 	}
-	if store.ValidUsername(normalized) && !s.limiter.allow("login-user:"+normalized, loginUserLimit, time.Minute) {
+	if store.ValidUsername(normalized) && !s.authLimiter.allow("login-user:"+normalized, loginUserLimit, time.Minute) {
 		writeError(w, http.StatusTooManyRequests, "rate limited")
 		return
 	}
@@ -413,6 +421,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if !s.authLimiter.allow("auth-logout:"+remoteIP(r), loginIPLimit, time.Minute) {
+		writeError(w, http.StatusTooManyRequests, "rate limited")
+		return
+	}
 	if _, hash, ok := s.viewerBearerPrincipal(r); ok {
 		_ = s.cfg.Store.DeleteSession(hash)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -430,6 +442,10 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	if !s.limiter.allow("auth-me:"+remoteIP(r), adminRatePerMinute, time.Minute) {
+		writeError(w, http.StatusTooManyRequests, "rate limited")
+		return
+	}
 	if s.bearerValid(r) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"username": "admin-token",
@@ -464,6 +480,10 @@ type passwordChangeRequest struct {
 }
 
 func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
+	if !s.authLimiter.allow("pw-ip:"+remoteIP(r), loginIPLimit, time.Minute) {
+		writeError(w, http.StatusTooManyRequests, "rate limited")
+		return
+	}
 	if _, _, ok := s.viewerBearerPrincipal(r); ok {
 		writeError(w, http.StatusForbidden, "admin access required")
 		return
@@ -478,8 +498,7 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "admin access required")
 		return
 	}
-	if !s.limiter.allow("pw-ip:"+remoteIP(r), loginIPLimit, time.Minute) ||
-		!s.limiter.allow("pw-user:"+su.User.ID, loginUserLimit, time.Minute) {
+	if !s.authLimiter.allow("pw-user:"+su.User.ID, loginUserLimit, time.Minute) {
 		writeError(w, http.StatusTooManyRequests, "rate limited")
 		return
 	}

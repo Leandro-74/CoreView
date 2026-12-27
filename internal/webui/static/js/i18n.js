@@ -82,6 +82,8 @@ const DICT = {
     "auth.pw_rule_digit": "0–9",
     "auth.pw_rule_special": "Symbol",
     "auth.confirm_password": "Confirm password",
+    "auth.admin_token": "Server admin token",
+    "auth.admin_token_hint": "Bootstrap token printed during install or stored in server.env (COREVIEW_ADMIN_TOKEN).",
     "auth.setup_submit": "Create account",
     "auth.creating_account": "Creating account…",
     "auth.login_submit": "Sign in",
@@ -93,6 +95,7 @@ const DICT = {
     "auth.err_password_long": "Password must be at most 256 characters.",
     "auth.err_password_match": "Passwords do not match. Re-enter the same password.",
     "auth.err_invalid": "Invalid username or password. Check your credentials and try again.",
+    "auth.err_admin_token": "Invalid or missing server admin token.",
     "auth.err_rate_limit": "Too many attempts. Please wait a minute and try again.",
 
     "overview.fleet_title": "Fleet Overview",
@@ -471,6 +474,8 @@ const DICT = {
     "auth.pw_rule_digit": "0–9",
     "auth.pw_rule_special": "Símbolo",
     "auth.confirm_password": "Confirmar senha",
+    "auth.admin_token": "Token de administrador do servidor",
+    "auth.admin_token_hint": "Token inicial exibido na instalação ou salvo em server.env (COREVIEW_ADMIN_TOKEN).",
     "auth.setup_submit": "Criar conta",
     "auth.creating_account": "Criando conta…",
     "auth.login_submit": "Entrar",
@@ -482,6 +487,7 @@ const DICT = {
     "auth.err_password_long": "A senha deve ter no máximo 256 caracteres.",
     "auth.err_password_match": "As senhas não coincidem. Digite a mesma senha novamente.",
     "auth.err_invalid": "Usuário ou senha inválidos. Confira suas credenciais e tente novamente.",
+    "auth.err_admin_token": "Token de administrador inválido ou ausente.",
     "auth.err_rate_limit": "Muitas tentativas. Aguarde um minuto e tente novamente.",
 
     "overview.fleet_title": "Visão Geral da Frota",

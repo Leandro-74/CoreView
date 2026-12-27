@@ -50,8 +50,12 @@ type Telegram struct {
 func (t *Telegram) Type() string { return ChannelTelegram }
 
 func (t *Telegram) Validate() error {
-	if strings.TrimSpace(t.BotToken) == "" {
+	tok := strings.TrimSpace(t.BotToken)
+	if tok == "" {
 		return errors.New("telegram bot token is empty")
+	}
+	if tok != t.BotToken || strings.ContainsAny(tok, " \t\r\n/?#@\\") {
+		return errors.New("telegram bot token contains invalid characters")
 	}
 	if strings.TrimSpace(t.ChatID) == "" {
 		return errors.New("telegram chat id is empty")

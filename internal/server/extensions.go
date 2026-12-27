@@ -58,6 +58,14 @@ func (s *Server) handleSyncExtensions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "rate limited")
 		return
 	}
+	s.extSyncMu.Lock()
+	if prev, ok := s.lastExtSyncTS[deviceID]; ok && tsNano <= prev {
+		s.extSyncMu.Unlock()
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	s.lastExtSyncTS[deviceID] = tsNano
+	s.extSyncMu.Unlock()
 	var req protocol.ExtensionSyncRequest
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.DisallowUnknownFields()

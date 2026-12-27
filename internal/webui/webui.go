@@ -12,7 +12,7 @@ import (
 //go:embed all:static
 var staticFS embed.FS
 
-const cspHeader = "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+const cspHeader = "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
 // Handler serves the single-page dashboard from embedded static assets.
 // Requests under /api/ fall through to a JSON 404 so unknown API

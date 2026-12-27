@@ -7,10 +7,18 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"coreview/internal/store"
 )
+
+var defaultDeadmanClient = &http.Client{
+	Timeout: 10 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
 
 // Scheduler generates due reports into the notification outbox
 // and pings the external dead-man watchdog. Clock is injected
@@ -45,14 +53,18 @@ func (s *Scheduler) now() time.Time {
 // Ping performs one dead-man watchdog GET. Errors are sanitized:
 // transport errors from http.Client embed the full URL (secret
 // token included) and must never reach logs or callers verbatim.
-func (s *Scheduler) Ping(ctx context.Context, url string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+func (s *Scheduler) Ping(ctx context.Context, rawURL string) error {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
+		return errors.New("dead-man ping url invalid")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
 		return errors.New("dead-man ping request invalid")
 	}
 	client := s.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		client = defaultDeadmanClient
 	}
 	resp, err := client.Do(req)
 	if err != nil {

@@ -44,7 +44,7 @@ func TestExtensionSyncRollupsAndAlertValidation(t *testing.T) {
 		t.Fatalf("list = %+v, err=%v", list, err)
 	}
 
-	// Insert reports with gauge, counter, and string values.
+	// Insert reports with gauge, counter, string, and unregistered values.
 	for i, rpm := range []float64{1200, 1800} {
 		rep := protocol.Report{
 			BootID: "b1", AgentStartID: "a1", Seq: uint64(i + 1),
@@ -52,10 +52,14 @@ func TestExtensionSyncRollupsAndAlertValidation(t *testing.T) {
 			Extensions: map[string]protocol.ExtensionSample{
 				"custom-fan": {
 					Values: map[string]any{
-						"rpm":   rpm,
-						"ticks": float64((i + 1) * 10),
-						"mode":  "auto",
+						"rpm":          rpm,
+						"ticks":        float64((i + 1) * 10),
+						"mode":         "auto",
+						"unregistered": 999.0,
 					},
+				},
+				"unregistered-ext": {
+					Values: map[string]any{"x": 1.0},
 				},
 			},
 		}
@@ -79,8 +83,8 @@ func TestExtensionSyncRollupsAndAlertValidation(t *testing.T) {
 		t.Fatalf("ext counter rollup = %+v (sum must be nil)", ticksRollup)
 	}
 	for _, r := range rows {
-		if r.Metric == "ext.custom-fan.mode" {
-			t.Fatalf("string metric unexpectedly rolled up: %+v", r)
+		if r.Metric == "ext.custom-fan.mode" || r.Metric == "ext.custom-fan.unregistered" || r.Metric == "ext.unregistered-ext.x" {
+			t.Fatalf("metric %q unexpectedly rolled up: %+v", r.Metric, r)
 		}
 	}
 

@@ -185,7 +185,9 @@ func recompute5mExtensions(ex execer, fromStr, toStr string) error {
 	}
 	defer rows.Close()
 
+	const maxExtRollupKeysPerDevice = 512
 	acc := make(map[rollupKey]*rollupAccum)
+	devKeys := make(map[string]map[string]struct{})
 	for rows.Next() {
 		var deviceID, extRaw string
 		var unixSec int64
@@ -197,6 +199,7 @@ func recompute5mExtensions(ex execer, fromStr, toStr string) error {
 			continue
 		}
 		bucket := floorDiv(unixSec, bucket5mSeconds)
+		seen := devKeys[deviceID]
 		for extID, sample := range exts {
 			if !protocol.ValidExtensionID(extID) {
 				continue
@@ -205,15 +208,26 @@ func recompute5mExtensions(ex execer, fromStr, toStr string) error {
 				if !protocol.ValidExtensionID(key) {
 					continue
 				}
-				kind := kindMap[deviceID+"|"+extID+"|"+key]
-				if kind == "string" {
+				kind, ok := kindMap[deviceID+"|"+extID+"|"+key]
+				if !ok || kind == "string" {
 					continue
 				}
 				fval, ok := rawVal.(float64)
 				if !ok {
 					continue
 				}
-				addRollupSample(acc, deviceID, bucket, "ext."+extID+"."+key, fval, kind == "counter")
+				metricName := "ext." + extID + "." + key
+				if seen == nil {
+					seen = make(map[string]struct{})
+					devKeys[deviceID] = seen
+				}
+				if _, exists := seen[metricName]; !exists {
+					if len(seen) >= maxExtRollupKeysPerDevice {
+						continue
+					}
+					seen[metricName] = struct{}{}
+				}
+				addRollupSample(acc, deviceID, bucket, metricName, fval, kind == "counter")
 			}
 		}
 	}

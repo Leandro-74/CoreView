@@ -66,7 +66,7 @@ function query(params) {
 export const api = {
   authStatus: () => request("GET", "/api/v1/auth/status", undefined, { ignoreUnauthorized: true }),
   me: () => request("GET", "/api/v1/auth/me", undefined, { ignoreUnauthorized: true }),
-  setup: (username, password) => request("POST", "/api/v1/auth/setup", { username, password }, { ignoreUnauthorized: true }),
+  setup: (username, password, adminToken) => request("POST", "/api/v1/auth/setup", { username, password, admin_token: adminToken }, { ignoreUnauthorized: true }),
   login: (username, password) => request("POST", "/api/v1/auth/login", { username, password }, { ignoreUnauthorized: true }),
   logout: () => request("POST", "/api/v1/auth/logout", undefined, { ignoreUnauthorized: true }),
   // ignoreUnauthorized: a wrong current password also returns 401, and

@@ -72,6 +72,9 @@ type Server struct {
 	cfg            Config
 	adminTokenHash [32]byte
 	limiter        *limiter
+	authLimiter    *limiter
+	extSyncMu      sync.Mutex
+	lastExtSyncTS  map[string]int64
 	mux            *http.ServeMux
 	notifyChannels []notify.Channel
 	dummyHash      string
@@ -96,7 +99,14 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	s := &Server{cfg: cfg, limiter: newLimiter(cfg.Now), notifyChannels: cfg.NotifyChannels, dummyHash: dummyPasswordHash()}
+	s := &Server{
+		cfg:            cfg,
+		limiter:        newLimiter(cfg.Now),
+		authLimiter:    newAuthLimiter(cfg.Now),
+		lastExtSyncTS:  make(map[string]int64),
+		notifyChannels: cfg.NotifyChannels,
+		dummyHash:      dummyPasswordHash(),
+	}
 	s.adminTokenHash = sha256.Sum256([]byte(cfg.AdminToken))
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
@@ -167,6 +177,10 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		if r.TLS != nil {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -259,7 +273,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
-	if !s.limiter.allow("enroll:"+remoteIP(r), enrollRatePerMinute, time.Minute) {
+	if !s.authLimiter.allow("enroll:"+remoteIP(r), enrollRatePerMinute, time.Minute) {
 		writeError(w, http.StatusTooManyRequests, "rate limited")
 		return
 	}
@@ -321,7 +335,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 // already determined for the request. Repeated identical rejection
 // reasons are debounced to prevent SQLite write flooding.
 func (s *Server) recordIngestEvent(deviceID, typ, reason string, data map[string]any) {
-	if reason != "" && !s.limiter.allow("ingest-ev:"+deviceID+":"+typ+":"+reason, 1, time.Minute) {
+	if !s.limiter.allow("ingest-ev:"+deviceID+":"+typ+":"+reason, 1, time.Minute) {
 		return
 	}
 	if data == nil {
@@ -617,18 +631,33 @@ func remoteIP(r *http.Request) string {
 	if err != nil {
 		return r.RemoteAddr
 	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return host
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	if !ip.IsLoopback() {
+		return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+	}
 	return host
 }
 
 // limiter is a minimal fixed-window in-process rate limiter.
 // It is intentionally simple: per-IP/per-device abuse caps for a
 // small self-hosted deployment, not a distributed limiter.
-const maxLimiterEntries = 10000
+const (
+	maxLimiterEntries = 10000
+	sweepInterval     = 10 * time.Second
+)
 
 type limiter struct {
-	mu   sync.Mutex
-	hits map[string]windowHit
-	now  func() time.Time
+	mu         sync.Mutex
+	hits       map[string]windowHit
+	now        func() time.Time
+	failClosed bool
+	lastSweep  time.Time
 }
 
 type windowHit struct {
@@ -641,11 +670,23 @@ func newLimiter(now func() time.Time) *limiter {
 	return &limiter{hits: make(map[string]windowHit), now: now}
 }
 
-func (l *limiter) sweepLocked(now time.Time) {
+func newAuthLimiter(now func() time.Time) *limiter {
+	return &limiter{hits: make(map[string]windowHit), now: now, failClosed: true}
+}
+
+func (l *limiter) sweepExpiredLocked(now time.Time) {
 	for k, h := range l.hits {
 		if !now.Before(h.expiresAt) {
 			delete(l.hits, k)
 		}
+	}
+	l.lastSweep = now
+}
+
+func (l *limiter) sweepLocked(now time.Time) {
+	l.sweepExpiredLocked(now)
+	if l.failClosed {
+		return
 	}
 	for len(l.hits) >= maxLimiterEntries {
 		var oldestKey string
@@ -672,8 +713,13 @@ func (l *limiter) allow(key string, limit int, window time.Duration) bool {
 	now := l.now()
 	h, ok := l.hits[key]
 	if !ok || !now.Before(h.expiresAt) {
-		if !ok && len(l.hits) >= 1024 {
-			l.sweepLocked(now)
+		if !ok {
+			if len(l.hits) >= maxLimiterEntries || (len(l.hits) >= 1024 && now.Sub(l.lastSweep) >= sweepInterval) {
+				l.sweepLocked(now)
+			}
+			if l.failClosed && len(l.hits) >= maxLimiterEntries {
+				return false
+			}
 		}
 		l.hits[key] = windowHit{start: now, expiresAt: now.Add(window), count: 1}
 		return true

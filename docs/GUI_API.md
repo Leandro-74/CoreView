@@ -15,7 +15,10 @@ must send the header explicitly.
   when zero dashboard user accounts exist).
 - `POST /api/v1/auth/setup` — creates the initial account when none
   exists and sets the `HttpOnly; SameSite=Lax` `coreview_session` cookie.
-  Body: `{"username": "...", "password": "..."}`.
+  Requires bootstrap authorization via either the JSON `admin_token`
+  field matching `COREVIEW_ADMIN_TOKEN` or an `Authorization: Bearer`
+  admin token header; missing or invalid authorization returns `401`.
+  Body: `{"username": "...", "password": "...", "admin_token": "..."}`.
   Validation: username `^[a-z0-9_.-]{3,64}$` (lowercased/trimmed),
   password `8..256` runes containing uppercase, lowercase, digit, and
   special character. Returns `201 {"username": "..."}` or `409` if
