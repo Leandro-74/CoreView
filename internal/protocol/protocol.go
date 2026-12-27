@@ -82,9 +82,11 @@ type Report struct {
 	DiskUsedBytes     *uint64    `json:"disk_used_bytes,omitempty"`
 	NetworkRxBytes    *uint64    `json:"network_rx_bytes,omitempty"`
 	NetworkTxBytes    *uint64    `json:"network_tx_bytes,omitempty"`
-	BatteryPercent    *float64   `json:"battery_percent,omitempty"`
-	LoadAvg1          *float64   `json:"load_avg_1,omitempty"`
-	GPUs              []GPUStats `json:"gpus,omitempty"`
+	BatteryPercent    *float64                   `json:"battery_percent,omitempty"`
+	LoadAvg1          *float64                   `json:"load_avg_1,omitempty"`
+	GPUs              []GPUStats                 `json:"gpus,omitempty"`
+	Extensions        map[string]ExtensionSample `json:"extensions,omitempty"`
+	ExtensionsHash    string                     `json:"extensions_hash,omitempty"`
 }
 
 func validFloatRange(p *float64, min, max float64) bool {
@@ -160,6 +162,12 @@ func ValidateReport(r Report) error {
 			return fmt.Errorf("%w: gpus[%d] vram_used_bytes > vram_total_bytes", ErrInvalidReport, i)
 		}
 	}
+	if len(r.ExtensionsHash) > 128 {
+		return fmt.Errorf("%w: extensions_hash too long", ErrInvalidReport)
+	}
+	if err := validateExtensionSamples(r.Extensions); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -170,6 +178,7 @@ type Ack struct {
 	Duplicate       bool      `json:"duplicate,omitempty"`
 	IntervalSeconds int       `json:"interval_seconds"`
 	ServerTime      time.Time `json:"server_time"`
+	SyncExtensions  bool      `json:"sync_extensions,omitempty"`
 }
 
 // EnrollRequest is sent by an agent holding a one-time pairing code.
