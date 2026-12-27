@@ -169,6 +169,25 @@ func metricValue(rep *protocol.Report, metric string) *float64 {
 			}
 		}
 	}
+	if strings.HasPrefix(metric, "ext.") && len(rep.Extensions) > 0 {
+		parts := strings.Split(metric, ".")
+		if len(parts) == 3 {
+			if sample, ok := rep.Extensions[parts[1]]; ok && len(sample.Values) > 0 {
+				if raw, exists := sample.Values[parts[2]]; exists {
+					switch v := raw.(type) {
+					case float64:
+						return &v
+					case int:
+						f := float64(v)
+						return &f
+					case int64:
+						f := float64(v)
+						return &f
+					}
+				}
+			}
+		}
+	}
 	return nil
 }
 

@@ -38,7 +38,7 @@ import (
 )
 
 const (
-	defaultMaxBodyBytes  = 64 * 1024
+	defaultMaxBodyBytes  = 256 * 1024
 	defaultEnrollmentTTL = 10 * time.Minute
 	enrollRatePerMinute  = 10
 	ingestRatePerMinute  = 300
@@ -102,6 +102,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("POST /api/v1/enroll", s.handleEnroll)
 	s.mux.HandleFunc("POST /api/v1/ingest", s.handleIngest)
+	s.mux.HandleFunc("PUT /api/v1/agent/extensions", s.handleSyncExtensions)
 	s.mux.Handle("POST /api/v1/admin/enrollments", s.adminOnly(http.HandlerFunc(s.handleCreateEnrollment)))
 	s.mux.Handle("GET /api/v1/admin/devices", s.adminOnly(http.HandlerFunc(s.handleListDevices)))
 	s.mux.Handle("POST /api/v1/admin/devices/{id}/revoke", s.adminOnly(http.HandlerFunc(s.handleRevokeDevice)))
@@ -112,6 +113,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("GET /api/v1/devices/{id}", s.viewerOrAdmin(http.HandlerFunc(s.handleReadDevice)))
 	s.mux.Handle("GET /api/v1/devices/{id}/reports", s.viewerOrAdmin(http.HandlerFunc(s.handleReadReports)))
 	s.mux.Handle("GET /api/v1/devices/{id}/timeline", s.viewerOrAdmin(http.HandlerFunc(s.handleReadTimeline)))
+	s.mux.Handle("GET /api/v1/devices/{id}/extensions", s.viewerOrAdmin(http.HandlerFunc(s.handleReadDeviceExtensions)))
 	s.mux.Handle("GET /api/v1/viewer/config", s.viewerOrAdmin(http.HandlerFunc(s.handleViewerConfig)))
 	s.mux.Handle("GET /api/v1/alert-rules", s.adminOnly(http.HandlerFunc(s.handleListRules)))
 	s.mux.Handle("POST /api/v1/alert-rules", s.adminOnly(http.HandlerFunc(s.handleCreateRule)))
@@ -426,9 +428,14 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	storedExtHash, err := s.cfg.Store.GetDeviceExtensionsHash(deviceID)
+	if err != nil {
+		s.cfg.Logger.Error("get device extensions hash failed", "device_id", deviceID, "err", err)
+	}
 	writeJSON(w, http.StatusOK, protocol.Ack{
 		Accepted: true, Duplicate: duplicate,
 		IntervalSeconds: interval, ServerTime: now,
+		SyncExtensions: err == nil && rep.ExtensionsHash != storedExtHash,
 	})
 }
 

@@ -21,11 +21,11 @@ func scanReportRows(rows *sql.Rows) ([]ReportRow, error) {
 		var dTotal, dUsed, rx, tx sql.NullInt64
 		var batt, load sql.NullFloat64
 		var cpuTemp, cpuPower, cpuFreq sql.NullFloat64
-		var perCoreJSON, gpusJSON sql.NullString
+		var perCoreJSON, gpusJSON, extJSON sql.NullString
 		if err := rows.Scan(&ingestedAt, &rr.Report.BootID, &rr.Report.AgentStartID,
 			&rr.Report.Seq, &collectedAt, &rr.Report.UptimeSecs, &cpu, &mem, &diskP,
 			&dTotal, &dUsed, &rx, &tx, &batt, &load,
-			&cpuTemp, &cpuPower, &cpuFreq, &perCoreJSON, &gpusJSON); err != nil {
+			&cpuTemp, &cpuPower, &cpuFreq, &perCoreJSON, &gpusJSON, &extJSON); err != nil {
 			return nil, err
 		}
 		rr.IngestedAt, _ = time.Parse(time.RFC3339Nano, ingestedAt)
@@ -56,6 +56,12 @@ func scanReportRows(rows *sql.Rows) ([]ReportRow, error) {
 				rr.Report.GPUs = gpus
 			}
 		}
+		if extJSON.Valid && extJSON.String != "" {
+			var exts map[string]protocol.ExtensionSample
+			if err := json.Unmarshal([]byte(extJSON.String), &exts); err == nil {
+				rr.Report.Extensions = exts
+			}
+		}
 		out = append(out, rr)
 	}
 	if err := rows.Err(); err != nil {
@@ -67,7 +73,7 @@ func scanReportRows(rows *sql.Rows) ([]ReportRow, error) {
 const reportColumns = `ingested_at, boot_id, agent_start_id, seq, collected_at, uptime_seconds,
 	cpu_percent, memory_percent, disk_percent, disk_total_bytes, disk_used_bytes,
 	network_rx_bytes, network_tx_bytes, battery_percent, load_avg_1,
-	cpu_temp_c, cpu_power_w, cpu_freq_mhz, cpu_per_core_json, gpus_json`
+	cpu_temp_c, cpu_power_w, cpu_freq_mhz, cpu_per_core_json, gpus_json, extensions_json`
 
 // ReportHistory returns stored raw reports in [from, to) by ingest
 // time, newest first unless asc is set. Raw tier only: after #7

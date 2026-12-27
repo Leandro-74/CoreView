@@ -141,7 +141,86 @@ func recompute5m(ex execer, from, to time.Time) error {
 			return fmt.Errorf("rollup 5m metric %s: %w", m.name, err)
 		}
 	}
-	return recompute5mGPUs(ex, fromStr, toStr)
+	if err := recompute5mGPUs(ex, fromStr, toStr); err != nil {
+		return err
+	}
+	return recompute5mExtensions(ex, fromStr, toStr)
+}
+
+func recompute5mExtensions(ex execer, fromStr, toStr string) error {
+	// Load metric kinds per device/extension so counters set sum_value=NULL
+	// and string metrics are skipped.
+	kindMap := make(map[string]string) // "<deviceID>|<extID>|<key>" -> kind
+	extRows, err := ex.Query(`SELECT device_id, ext_id, manifest_json FROM device_extensions`)
+	if err != nil {
+		return fmt.Errorf("query extension manifests for rollups: %w", err)
+	}
+	for extRows.Next() {
+		var devID, extID, mRaw string
+		if err := extRows.Scan(&devID, &extID, &mRaw); err != nil {
+			extRows.Close()
+			return err
+		}
+		var m protocol.ExtensionManifest
+		if err := json.Unmarshal([]byte(mRaw), &m); err != nil {
+			continue
+		}
+		for _, met := range m.Metrics {
+			kindMap[devID+"|"+extID+"|"+met.Key] = met.Kind
+		}
+	}
+	if err := extRows.Err(); err != nil {
+		extRows.Close()
+		return err
+	}
+	extRows.Close()
+
+	rows, err := ex.Query(`
+		SELECT device_id, `+ingestedUnix+`, extensions_json
+		FROM reports
+		WHERE extensions_json IS NOT NULL AND extensions_json != ''
+		  AND ingested_at >= ? AND ingested_at < ?`, fromStr, toStr)
+	if err != nil {
+		return fmt.Errorf("query extension rollups: %w", err)
+	}
+	defer rows.Close()
+
+	acc := make(map[rollupKey]*rollupAccum)
+	for rows.Next() {
+		var deviceID, extRaw string
+		var unixSec int64
+		if err := rows.Scan(&deviceID, &unixSec, &extRaw); err != nil {
+			return err
+		}
+		var exts map[string]protocol.ExtensionSample
+		if err := json.Unmarshal([]byte(extRaw), &exts); err != nil {
+			continue
+		}
+		bucket := floorDiv(unixSec, bucket5mSeconds)
+		for extID, sample := range exts {
+			if !protocol.ValidExtensionID(extID) {
+				continue
+			}
+			for key, rawVal := range sample.Values {
+				if !protocol.ValidExtensionID(key) {
+					continue
+				}
+				kind := kindMap[deviceID+"|"+extID+"|"+key]
+				if kind == "string" {
+					continue
+				}
+				fval, ok := rawVal.(float64)
+				if !ok {
+					continue
+				}
+				addRollupSample(acc, deviceID, bucket, "ext."+extID+"."+key, fval, kind == "counter")
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return flushRollupAccum(ex, acc)
 }
 
 type rollupAccum struct {

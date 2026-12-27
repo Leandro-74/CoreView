@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"coreview/internal/protocol"
 )
 
 // Alert rule types, severities, operators, incident states, and
@@ -65,6 +67,12 @@ func ValidAlertMetric(metric string) bool {
 		case "util_percent", "power_w", "freq_mhz", "vram_percent", "temp_c":
 			return true
 		}
+	}
+	if strings.HasPrefix(metric, "ext.") {
+		parts := strings.Split(metric, ".")
+		return len(parts) == 3 &&
+			protocol.ValidExtensionID(parts[1]) &&
+			protocol.ValidExtensionID(parts[2])
 	}
 	return false
 }

@@ -57,9 +57,10 @@ type reportView struct {
 	DiskUsed          *uint64             `json:"disk_used_bytes,omitempty"`
 	NetworkRx         *uint64             `json:"network_rx_bytes,omitempty"`
 	NetworkTx         *uint64             `json:"network_tx_bytes,omitempty"`
-	BatteryPct        *float64            `json:"battery_percent,omitempty"`
-	LoadAvg1          *float64            `json:"load_avg_1,omitempty"`
-	GPUs              []protocol.GPUStats `json:"gpus,omitempty"`
+	BatteryPct        *float64                            `json:"battery_percent,omitempty"`
+	LoadAvg1          *float64                            `json:"load_avg_1,omitempty"`
+	GPUs              []protocol.GPUStats                 `json:"gpus,omitempty"`
+	Extensions        map[string]protocol.ExtensionSample `json:"extensions,omitempty"`
 }
 
 func toReportView(rr store.ReportRow) reportView {
@@ -74,7 +75,7 @@ func toReportView(rr store.ReportRow) reportView {
 		DiskTotal: r.DiskTotalBytes, DiskUsed: r.DiskUsedBytes,
 		NetworkRx: r.NetworkRxBytes, NetworkTx: r.NetworkTxBytes,
 		BatteryPct: r.BatteryPercent, LoadAvg1: r.LoadAvg1,
-		GPUs: r.GPUs,
+		GPUs: r.GPUs, Extensions: r.Extensions,
 	}
 }
 

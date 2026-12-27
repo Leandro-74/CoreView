@@ -289,6 +289,16 @@ func (s *Store) migrate() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)`,
+		// #39: per-device synced extension manifests and widget configs.
+		`CREATE TABLE IF NOT EXISTS device_extensions (
+			device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+			ext_id TEXT NOT NULL,
+			manifest_json TEXT NOT NULL,
+			manifest_hash TEXT NOT NULL,
+			active INTEGER NOT NULL DEFAULT 1,
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY(device_id, ext_id)
+		)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.Exec(q); err != nil {
@@ -320,10 +330,15 @@ func (s *Store) migrate() error {
 		{"cpu_freq_mhz", `ALTER TABLE reports ADD COLUMN cpu_freq_mhz REAL`},
 		{"cpu_per_core_json", `ALTER TABLE reports ADD COLUMN cpu_per_core_json TEXT`},
 		{"gpus_json", `ALTER TABLE reports ADD COLUMN gpus_json TEXT`},
+		{"extensions_json", `ALTER TABLE reports ADD COLUMN extensions_json TEXT`},
 	} {
 		if err := s.addColumnIfMissing("reports", col.name, col.ddl); err != nil {
 			return err
 		}
+	}
+	if err := s.addColumnIfMissing("devices", "extensions_hash",
+		`ALTER TABLE devices ADD COLUMN extensions_hash TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
 	}
 	_, err := s.db.Exec(
 		`INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)`,
@@ -652,14 +667,18 @@ func (s *Store) InsertReport(deviceID string, r protocol.Report, ingestedAt time
 	if err != nil {
 		return false, err
 	}
+	extJSON, err := marshalOptionalMapJSON(r.Extensions)
+	if err != nil {
+		return false, err
+	}
 	res, err := s.db.Exec(`
 		INSERT OR IGNORE INTO reports(
 			device_id, boot_id, agent_start_id, seq, collected_at, ingested_at,
 			uptime_seconds, cpu_percent, memory_percent, disk_percent,
 			disk_total_bytes, disk_used_bytes, network_rx_bytes, network_tx_bytes,
 			battery_percent, load_avg_1,
-			cpu_temp_c, cpu_power_w, cpu_freq_mhz, cpu_per_core_json, gpus_json)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			cpu_temp_c, cpu_power_w, cpu_freq_mhz, cpu_per_core_json, gpus_json, extensions_json)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		deviceID, r.BootID, r.AgentStartID, int64(r.Seq),
 		sqlNullTime(r.CollectedAt), fmtTime(ingestedAt),
 		int64(r.UptimeSecs),
@@ -668,7 +687,7 @@ func (s *Store) InsertReport(deviceID string, r protocol.Report, ingestedAt time
 		sqlNullUint(r.NetworkRxBytes), sqlNullUint(r.NetworkTxBytes),
 		sqlNullFloat(r.BatteryPercent), sqlNullFloat(r.LoadAvg1),
 		sqlNullFloat(r.CPUTempC), sqlNullFloat(r.CPUPowerW), sqlNullFloat(r.CPUFreqMHz),
-		perCoreJSON, gpusJSON)
+		perCoreJSON, gpusJSON, extJSON)
 	if err != nil {
 		return false, err
 	}
@@ -703,6 +722,17 @@ func marshalOptionalJSON[T any](slice []T) (any, error) {
 		return nil, nil
 	}
 	b, err := json.Marshal(slice)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
+}
+
+func marshalOptionalMapJSON[K comparable, V any](m map[K]V) (any, error) {
+	if len(m) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(m)
 	if err != nil {
 		return nil, err
 	}
