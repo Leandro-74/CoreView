@@ -123,6 +123,7 @@ func runAgent(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	serverURL := fs.String("server", "", "server base URL override (default: stored at enrollment)")
 	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
+	extensionsDir := fs.String("extensions-dir", "", "local extensions directory (default: <data-dir>/extensions.d)")
 	interval := fs.Int("interval-seconds", 0, "pin local interval; 0 = follow server setting (default 1s)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -137,11 +138,15 @@ func runAgent(args []string) error {
 	if handled, err := agent.MaybeRunService(*dataDir, *interval); handled {
 		return err
 	}
+	extDir := *extensionsDir
+	if extDir == "" {
+		extDir = filepath.Join(*dataDir, "extensions.d")
+	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	client := agent.NewClient(*serverURL)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return agent.Run(ctx, client, *dataDir, collector.New(), *interval, logger)
+	return agent.RunWithOptions(ctx, client, *dataDir, collector.New(), *interval, agent.RunOptions{ExtensionsDir: extDir}, logger)
 }
 
 func resolveServiceInstallDataDir(flagValue string, userMode bool) string {

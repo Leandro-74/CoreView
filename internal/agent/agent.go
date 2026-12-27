@@ -301,15 +301,61 @@ func (c *Client) Ingest(ctx context.Context, priv ed25519.PrivateKey, deviceID s
 	return ack, nil
 }
 
+// SyncExtensions uploads the device's active extension manifests to the server.
+func (c *Client) SyncExtensions(ctx context.Context, priv ed25519.PrivateKey, deviceID string, reqPayload protocol.ExtensionSyncRequest) (protocol.ExtensionSyncResponse, error) {
+	if err := c.validateServerURL(); err != nil {
+		return protocol.ExtensionSyncResponse{}, err
+	}
+	body, err := json.Marshal(reqPayload)
+	if err != nil {
+		return protocol.ExtensionSyncResponse{}, err
+	}
+	tsNano := time.Now().UnixNano()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.BaseURL+"/api/v1/agent/extensions", bytes.NewReader(body))
+	if err != nil {
+		return protocol.ExtensionSyncResponse{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(protocol.HeaderDeviceID, deviceID)
+	req.Header.Set(protocol.HeaderTimestamp, fmt.Sprint(tsNano))
+	req.Header.Set(protocol.HeaderSignature, protocol.SignExtensionSync(priv, deviceID, tsNano, body))
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return protocol.ExtensionSyncResponse{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+		return protocol.ExtensionSyncResponse{}, &httpStatusError{op: "sync_extensions", status: resp.StatusCode}
+	}
+	var out protocol.ExtensionSyncResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&out); err != nil {
+		return protocol.ExtensionSyncResponse{}, err
+	}
+	return out, nil
+}
+
 // Collector abstracts metric collection (see internal/collector).
 type Collector interface {
 	Collect() protocol.Report
+}
+
+// RunOptions configures optional local agent features such as extensions.
+type RunOptions struct {
+	ExtensionsDir string
 }
 
 // Run is the reporting loop. intervalOverride > 0 pins the interval
 // locally (tests); otherwise the server-provided interval from each
 // ack is honored, defaulting to protocol.DefaultIntervalSecond.
 func Run(ctx context.Context, client *Client, dir string, col Collector, intervalOverride int, logger *slog.Logger) error {
+	return RunWithOptions(ctx, client, dir, col, intervalOverride, RunOptions{
+		ExtensionsDir: filepath.Join(dir, "extensions.d"),
+	}, logger)
+}
+
+// RunWithOptions runs the agent reporting loop with explicit RunOptions.
+func RunWithOptions(ctx context.Context, client *Client, dir string, col Collector, intervalOverride int, opts RunOptions, logger *slog.Logger) error {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -327,13 +373,44 @@ func Run(ctx context.Context, client *Client, dir string, col Collector, interva
 	if err := client.validateServerURL(); err != nil {
 		return err
 	}
+	extMgr, err := LoadExtensions(opts.ExtensionsDir, logger)
+	if err != nil {
+		logger.Warn("load extensions failed, continuing without extensions", "err", err)
+		extMgr = &ExtensionManager{logger: logger, samples: map[string]protocol.ExtensionSample{}}
+	}
+	extCtx, extCancel := context.WithCancel(ctx)
+	defer func() {
+		extCancel()
+		extMgr.Wait()
+	}()
+	extMgr.Start(extCtx)
+
+	var lastExtSyncAttempt time.Time
+	syncExts := func() {
+		if time.Since(lastExtSyncAttempt) < 10*time.Second {
+			return
+		}
+		lastExtSyncAttempt = time.Now()
+		_, err := client.SyncExtensions(ctx, priv, info.DeviceID, protocol.ExtensionSyncRequest{
+			ManifestHash: extMgr.Hash(),
+			Extensions:   extMgr.Manifests(),
+		})
+		if err != nil && ctx.Err() == nil {
+			logger.Warn("sync extensions failed", "err", err)
+		}
+	}
+	if extMgr.Hash() != "" {
+		syncExts()
+	}
+
 	spoolPath := filepath.Join(dir, spoolFileName)
 	interval := protocol.DefaultIntervalSecond
 	if intervalOverride > 0 {
 		interval = intervalOverride
 	}
 	logger.Info("agent reporting loop started", "device_id", info.DeviceID,
-		"fingerprint", info.Fingerprint, "interval_seconds", interval)
+		"fingerprint", info.Fingerprint, "interval_seconds", interval,
+		"extensions", len(extMgr.Manifests()))
 
 	var seq uint64
 	for {
@@ -341,6 +418,10 @@ func Run(ctx context.Context, client *Client, dir string, col Collector, interva
 		seq++
 		rep := col.Collect()
 		rep.Seq = seq
+		if hash, samples := extMgr.Snapshot(); hash != "" || len(samples) > 0 {
+			rep.ExtensionsHash = hash
+			rep.Extensions = samples
+		}
 
 		// 2) Flush the offline spool, oldest first (capped per tick).
 		ack, flushed, moreSpool, ferr := flushSpool(ctx, client, priv, info.DeviceID, spoolPath)
@@ -353,6 +434,9 @@ func Run(ctx context.Context, client *Client, dir string, col Collector, interva
 				logger.Error("spool append failed", "err", serr)
 			}
 		} else {
+			if flushed && ack.SyncExtensions {
+				syncExts()
+			}
 			if flushed && intervalOverride <= 0 {
 				if next := clampInterval(ack.IntervalSeconds); next > 0 && next != interval {
 					interval = next
@@ -375,10 +459,15 @@ func Run(ctx context.Context, client *Client, dir string, col Collector, interva
 					if serr := appendSpool(spoolPath, rep); serr != nil {
 						logger.Error("spool append failed", "err", serr)
 					}
-				} else if intervalOverride <= 0 {
-					if next := clampInterval(liveAck.IntervalSeconds); next > 0 && next != interval {
-						interval = next
-						logger.Info("report interval updated by server", "interval_seconds", interval)
+				} else {
+					if liveAck.SyncExtensions {
+						syncExts()
+					}
+					if intervalOverride <= 0 {
+						if next := clampInterval(liveAck.IntervalSeconds); next > 0 && next != interval {
+							interval = next
+							logger.Info("report interval updated by server", "interval_seconds", interval)
+						}
 					}
 				}
 			}

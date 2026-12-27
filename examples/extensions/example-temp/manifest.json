@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "id": "example-temp",
+  "name": "Example Thermal Sensor",
+  "version": "1.0.0",
+  "description": "Sample extension reading a thermal zone or synthetic probe",
+  "mode": "oneshot",
+  "exec": "./collect.sh",
+  "args": [],
+  "interval_seconds": 5,
+  "timeout_seconds": 3,
+  "metrics": [
+    {
+      "key": "board_temp_c",
+      "label": "Board Temperature",
+      "unit": "°C",
+      "kind": "gauge",
+      "min": 0,
+      "max": 120
+    },
+    {
+      "key": "source",
+      "label": "Sensor Source",
+      "kind": "string"
+    }
+  ],
+  "widget": {
+    "title": "Board Thermals",
+    "default_width": 1,
+    "blocks": [
+      {
+        "type": "stat",
+        "title": "Board Temp",
+        "metric": "board_temp_c"
+      },
+      {
+        "type": "progress",
+        "title": "Thermal Headroom",
+        "metric": "board_temp_c"
+      },
+      {
+        "type": "timeseries",
+        "title": "History",
+        "metrics": ["board_temp_c"]
+      },
+      {
+        "type": "key_value",
+        "title": "Metadata",
+        "metrics": ["source"]
+      }
+    ]
+  }
+}
