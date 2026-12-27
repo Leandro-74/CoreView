@@ -7,16 +7,20 @@ import (
 	"context"
 	"encoding/csv"
 	"io"
+	"math"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/yusufpapurcu/wmi"
+	"golang.org/x/sys/windows"
 
 	"coreview/internal/protocol"
 )
@@ -28,10 +32,10 @@ type hardwareState struct {
 }
 
 var (
-	modPowrprof                = syscall.NewLazyDLL("powrprof.dll")
+	modPowrprof                = windows.NewLazySystemDLL("powrprof.dll")
 	procCallNtPowerInformation = modPowrprof.NewProc("CallNtPowerInformation")
 
-	modNvml                     = syscall.NewLazyDLL("nvml.dll")
+	modNvml                     = windows.NewLazySystemDLL("nvml.dll")
 	procNvmlInitV2              = modNvml.NewProc("nvmlInit_v2")
 	procNvmlShutdown            = modNvml.NewProc("nvmlShutdown")
 	procNvmlDeviceGetCountV2    = modNvml.NewProc("nvmlDeviceGetCount_v2")
@@ -118,30 +122,32 @@ func (c *Collector) collectHardware(rep *protocol.Report) {
 }
 
 func readWindowsCPUFreqMHz() *float64 {
-	n := runtime.NumCPU()
-	if n < 1 {
-		n = 1
-	}
-	infos := make([]processorPowerInformation, n)
-	bufLen := uintptr(n) * unsafe.Sizeof(infos[0])
-	r0, _, _ := procCallNtPowerInformation.Call(
-		processorInformationLevel,
-		0,
-		0,
-		uintptr(unsafe.Pointer(&infos[0])),
-		bufLen,
-	)
-	if r0 == 0 {
-		var sum float64
-		var count int
-		for _, info := range infos {
-			if info.CurrentMhz > 0 {
-				sum += float64(info.CurrentMhz)
-				count++
-			}
+	if err := procCallNtPowerInformation.Find(); err == nil {
+		n := runtime.NumCPU()
+		if n < 1 {
+			n = 1
 		}
-		if count > 0 {
-			return sanitizeNonNeg(sum / float64(count))
+		infos := make([]processorPowerInformation, n)
+		bufLen := uintptr(n) * unsafe.Sizeof(infos[0])
+		r0, _, _ := procCallNtPowerInformation.Call(
+			processorInformationLevel,
+			0,
+			0,
+			uintptr(unsafe.Pointer(&infos[0])),
+			bufLen,
+		)
+		if r0 == 0 {
+			var sum float64
+			var count int
+			for _, info := range infos {
+				if info.CurrentMhz > 0 {
+					sum += float64(info.CurrentMhz)
+					count++
+				}
+			}
+			if count > 0 {
+				return sanitizeNonNeg(sum / float64(count))
+			}
 		}
 	}
 	if ci, err := cpu.Info(); err == nil && len(ci) > 0 && ci[0].Mhz > 0 {
@@ -248,6 +254,9 @@ func extractLHMGPUStats(sensors []hardwareMonitorSensor) []protocol.GPUStats {
 				g.FreqMHz = &val
 			}
 		case "SmallData":
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				continue
+			}
 			if strings.Contains(name, "memory used") && v >= 0 {
 				b := uint64(v * 1024 * 1024)
 				g.VRAMUsedBytes = &b
@@ -260,9 +269,15 @@ func extractLHMGPUStats(sensors []hardwareMonitorSensor) []protocol.GPUStats {
 	var out []protocol.GPUStats
 	for _, k := range order {
 		g := *byParent[k]
-		if g.VRAMTotalBytes != nil && g.VRAMUsedBytes != nil && *g.VRAMUsedBytes <= *g.VRAMTotalBytes && g.VRAMPercent == nil {
-			pct := (float64(*g.VRAMUsedBytes) / float64(*g.VRAMTotalBytes)) * 100.0
-			g.VRAMPercent = sanitizePercent(pct)
+		if g.VRAMTotalBytes != nil && g.VRAMUsedBytes != nil {
+			if *g.VRAMUsedBytes > *g.VRAMTotalBytes {
+				v := *g.VRAMTotalBytes
+				g.VRAMUsedBytes = &v
+			}
+			if g.VRAMPercent == nil && *g.VRAMTotalBytes > 0 {
+				pct := (float64(*g.VRAMUsedBytes) / float64(*g.VRAMTotalBytes)) * 100.0
+				g.VRAMPercent = sanitizePercent(pct)
+			}
 		}
 		out = append(out, g)
 	}
@@ -314,10 +329,45 @@ func queryWin32VideoControllers() []protocol.GPUStats {
 	return out
 }
 
+func findTrustedNvidiaSmiWindows() string {
+	var candidates []string
+	if sysRoot := os.Getenv("SystemRoot"); sysRoot != "" {
+		candidates = append(candidates, filepath.Join(sysRoot, "System32", "nvidia-smi.exe"))
+	}
+	if pf := os.Getenv("ProgramFiles"); pf != "" {
+		candidates = append(candidates, filepath.Join(pf, "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe"))
+	}
+	for _, p := range candidates {
+		if info, err := os.Lstat(p); err == nil && info.Mode()&os.ModeSymlink == 0 && info.Mode().IsRegular() {
+			return p
+		}
+	}
+	return ""
+}
+
+func nvmlProcsReady() bool {
+	for _, p := range []*windows.LazyProc{
+		procNvmlInitV2,
+		procNvmlDeviceGetCountV2,
+		procNvmlDeviceGetHandleIdx,
+		procNvmlDeviceGetName,
+		procNvmlDeviceGetUtil,
+		procNvmlDeviceGetMemInfo,
+		procNvmlDeviceGetPowerUsage,
+		procNvmlDeviceGetClockInfo,
+		procNvmlDeviceGetTemp,
+	} {
+		if err := p.Find(); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func queryWindowsNvidia(hw *hardwareState) []protocol.GPUStats {
 	if !hw.nvmlChecked {
 		hw.nvmlChecked = true
-		if err := procNvmlInitV2.Find(); err == nil {
+		if nvmlProcsReady() {
 			r0, _, _ := procNvmlInitV2.Call()
 			if r0 == 0 {
 				hw.nvmlReady = true
@@ -330,21 +380,41 @@ func queryWindowsNvidia(hw *hardwareState) []protocol.GPUStats {
 		}
 	}
 	if !hw.nvidiaDisabled {
-		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "nvidia-smi.exe",
-			"--query-gpu=index,name,utilization.gpu,power.draw,clocks.current.graphics,memory.used,memory.total,temperature.gpu",
-			"--format=csv,noheader,nounits")
-		out, err := cmd.Output()
-		if err != nil {
-			if strings.Contains(err.Error(), "executable file not found") {
-				hw.nvidiaDisabled = true
-			}
+		bin := findTrustedNvidiaSmiWindows()
+		if bin == "" {
+			hw.nvidiaDisabled = true
 			return nil
 		}
-		return parseNvidiaSmiCSV(out)
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin,
+			"--query-gpu=index,name,utilization.gpu,power.draw,clocks.current.graphics,memory.used,memory.total,temperature.gpu",
+			"--format=csv,noheader,nounits")
+		var buf bytes.Buffer
+		cmd.Stdout = &cappedBytesWriter{buf: &buf, max: 64 * 1024}
+		if err := cmd.Run(); err != nil {
+			return nil
+		}
+		return parseNvidiaSmiCSV(buf.Bytes())
 	}
 	return nil
+}
+
+type cappedBytesWriter struct {
+	buf *bytes.Buffer
+	max int
+}
+
+func (w *cappedBytesWriter) Write(p []byte) (int, error) {
+	if w.buf.Len() < w.max {
+		rem := w.max - w.buf.Len()
+		if len(p) > rem {
+			w.buf.Write(p[:rem])
+		} else {
+			w.buf.Write(p)
+		}
+	}
+	return len(p), nil
 }
 
 func queryNVMLDevices() []protocol.GPUStats {
@@ -469,15 +539,22 @@ func parseNvidiaFloat(s string) (float64, bool) {
 		return 0, false
 	}
 	v, err := strconv.ParseFloat(s, 64)
-	if err != nil {
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, false
 	}
 	return v, true
 }
 
-func trimLen(s string, max int) string {
-	if len(s) <= max {
-		return s
+func trimLen(s string, maxBytes int) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		if b.Len()+utf8.RuneLen(r) > maxBytes {
+			break
+		}
+		b.WriteRune(r)
 	}
-	return s[:max]
+	return b.String()
 }

@@ -80,6 +80,15 @@ func TestExtensionReportValidationAndSigning(t *testing.T) {
 	if err := ValidateReport(rep); err == nil {
 		t.Fatal("oversized string extension value accepted")
 	}
+	rep.Extensions["nvme-smart"].Values["temp_c"] = "ok\nline"
+	if err := ValidateReport(rep); err == nil {
+		t.Fatal("control char in string extension value accepted")
+	}
+	rep.Extensions["nvme-smart"].Values["temp_c"] = 42.5
+	rep.ExtensionsHash = "not-hex!"
+	if err := ValidateReport(rep); err == nil {
+		t.Fatal("non-hex extensions_hash accepted")
+	}
 
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	now := time.Now()

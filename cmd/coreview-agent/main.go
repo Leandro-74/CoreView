@@ -16,6 +16,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -72,9 +73,17 @@ func readEnrollmentCode(flagCode, codeFile string) (string, error) {
 		return s, nil
 	}
 	if codeFile != "" {
-		b, err := os.ReadFile(codeFile)
+		f, err := os.Open(codeFile)
 		if err != nil {
 			return "", fmt.Errorf("read code file: %w", err)
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, 4*1024+1))
+		if err != nil {
+			return "", fmt.Errorf("read code file: %w", err)
+		}
+		if len(b) > 4*1024 {
+			return "", errors.New("read code file: file exceeds 4 KiB")
 		}
 		return strings.TrimSpace(string(b)), nil
 	}

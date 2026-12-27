@@ -38,6 +38,11 @@ func TestRenderSystemdUnit(t *testing.T) {
 	if strings.Contains(usrUnit, "ProtectHome=true") {
 		t.Fatalf("user unit must not enable ProtectHome (data dir lives under home):\n%s", usrUnit)
 	}
+
+	quoted := quoteSystemdArg("/tmp/a\nb%n$HOME")
+	if strings.ContainsAny(quoted, "\r\n") || !strings.Contains(quoted, "%%n") || !strings.Contains(quoted, "$$HOME") {
+		t.Fatalf("quoteSystemdArg failed to neutralize newline/specifiers: %q", quoted)
+	}
 }
 
 type systemctlRecorder struct {

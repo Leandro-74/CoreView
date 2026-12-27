@@ -17,10 +17,17 @@ const (
 // systemUnitDirPath is a var so tests can redirect system units.
 var systemUnitDirPath = "/etc/systemd/system"
 
-// runSystemctl executes systemctl and returns its combined output.
+// runSystemctl executes systemctl from a trusted system location and returns its combined output.
 // Replaced by tests to avoid touching the real service manager.
 var runSystemctl = func(ctx context.Context, args ...string) (string, error) {
-	out, err := exec.CommandContext(ctx, "systemctl", args...).CombinedOutput()
+	bin := "systemctl"
+	for _, cand := range []string{"/usr/bin/systemctl", "/bin/systemctl"} {
+		if info, err := os.Lstat(cand); err == nil && info.Mode().IsRegular() {
+			bin = cand
+			break
+		}
+	}
+	out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput()
 	return string(out), err
 }
 
@@ -60,13 +67,14 @@ func requireServiceRoot(userMode bool) error {
 }
 
 // quoteSystemdArg quotes one ExecStart argument using systemd's
-// double-quote rules when it contains whitespace or quotes.
+// double-quote rules when it contains whitespace, quotes, or specifiers.
 func quoteSystemdArg(s string) string {
-	if s != "" && !strings.ContainsAny(s, " \t\"'\\") {
+	s = strings.NewReplacer("\r", "", "\n", "", "\x00", "").Replace(s)
+	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`, `$`, `$$`).Replace(s)
+	if escaped != "" && !strings.ContainsAny(s, " \t\"'\\") && escaped == s {
 		return s
 	}
-	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
-	return `"` + r.Replace(s) + `"`
+	return `"` + escaped + `"`
 }
 
 func renderSystemdUnit(exePath, dataDir string, intervalSeconds int, userMode bool) string {
@@ -120,12 +128,23 @@ func InstallService(ctx context.Context, opts ServiceInstallOptions) error {
 	if err != nil {
 		return err
 	}
+	if strings.ContainsAny(dataDir, "\r\n\x00") {
+		return fmt.Errorf("invalid data directory path")
+	}
 	if err := requireEnrolled(dataDir); err != nil {
 		return err
 	}
 	exePath, err := resolveServiceExePath(opts.ExePath)
 	if err != nil {
 		return err
+	}
+	if strings.ContainsAny(exePath, "\r\n\x00") {
+		return fmt.Errorf("invalid executable path")
+	}
+	if !opts.UserMode {
+		if info, err := os.Lstat(exePath); err == nil && info.Mode().Perm()&0o022 != 0 {
+			return fmt.Errorf("refusing to register group/world-writable executable %s as root service", exePath)
+		}
 	}
 	unitDir, err := systemdUnitDir(opts.UserMode)
 	if err != nil {

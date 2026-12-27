@@ -17,17 +17,22 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"coreview/internal/protocol"
 )
 
-const maxExtensionOutputBytes = 16 * 1024
+const (
+	maxExtensionOutputBytes   = 16 * 1024
+	maxExtensionManifestBytes = 64 * 1024
+)
 
 type loadedExtension struct {
-	manifest protocol.LocalExtensionManifest
-	dir      string
-	execPath string
-	kinds    map[string]string
+	manifest     protocol.LocalExtensionManifest
+	dir          string
+	manifestPath string
+	execPath     string
+	kinds        map[string]string
 }
 
 type extensionOutput struct {
@@ -57,6 +62,16 @@ func LoadExtensions(rootDir string, logger *slog.Logger) (*ExtensionManager, err
 		samples: make(map[string]protocol.ExtensionSample),
 	}
 	if rootDir == "" {
+		return mgr, nil
+	}
+	if _, err := os.Lstat(rootDir); err != nil {
+		if os.IsNotExist(err) {
+			return mgr, nil
+		}
+		return nil, err
+	}
+	if err := checkExtensionRoot(rootDir); err != nil {
+		logger.Warn("skipping extensions directory due to unsafe permissions", "dir", rootDir, "err", err)
 		return mgr, nil
 	}
 	entries, err := os.ReadDir(rootDir)
@@ -98,9 +113,36 @@ func LoadExtensions(rootDir string, logger *slog.Logger) (*ExtensionManager, err
 	return mgr, nil
 }
 
+func readRegularFileCapped(path string, maxBytes int64) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s must be a regular non-symlink file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > maxBytes {
+		return nil, fmt.Errorf("%s exceeds %d byte limit", path, maxBytes)
+	}
+	return b, nil
+}
+
 func loadOneExtension(extDir, dirName string) (loadedExtension, error) {
-	manifestPath := filepath.Join(extDir, "manifest.json")
-	raw, err := os.ReadFile(manifestPath)
+	realExtDir, err := filepath.EvalSymlinks(extDir)
+	if err != nil {
+		return loadedExtension{}, fmt.Errorf("resolve extension dir: %w", err)
+	}
+	manifestPath := filepath.Join(realExtDir, "manifest.json")
+	raw, err := readRegularFileCapped(manifestPath, maxExtensionManifestBytes)
 	if err != nil {
 		return loadedExtension{}, err
 	}
@@ -119,10 +161,6 @@ func loadOneExtension(extDir, dirName string) (loadedExtension, error) {
 	if execRel == "" || filepath.IsAbs(execRel) {
 		return loadedExtension{}, errors.New("exec must be a non-empty relative path")
 	}
-	realExtDir, err := filepath.EvalSymlinks(extDir)
-	if err != nil {
-		return loadedExtension{}, fmt.Errorf("resolve extension dir: %w", err)
-	}
 	candidate := filepath.Join(realExtDir, execRel)
 	realExec, err := filepath.EvalSymlinks(candidate)
 	if err != nil {
@@ -132,7 +170,7 @@ func loadOneExtension(extDir, dirName string) (loadedExtension, error) {
 	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
 		return loadedExtension{}, errors.New("exec escapes extension directory")
 	}
-	if err := checkExtensionPermissions(realExtDir, realExec); err != nil {
+	if err := checkExtensionPermissions(realExtDir, manifestPath, realExec); err != nil {
 		return loadedExtension{}, err
 	}
 	kinds := make(map[string]string, len(local.Metrics))
@@ -140,10 +178,11 @@ func loadOneExtension(extDir, dirName string) (loadedExtension, error) {
 		kinds[m.Key] = m.Kind
 	}
 	return loadedExtension{
-		manifest: local,
-		dir:      realExtDir,
-		execPath: realExec,
-		kinds:    kinds,
+		manifest:     local,
+		dir:          realExtDir,
+		manifestPath: manifestPath,
+		execPath:     realExec,
+		kinds:        kinds,
 	}, nil
 }
 
@@ -208,9 +247,7 @@ func (m *ExtensionManager) setSample(id string, sample protocol.ExtensionSample)
 
 func (m *ExtensionManager) setError(id string, errMsg string) {
 	now := time.Now().UTC()
-	if len(errMsg) > protocol.MaxExtensionErrorLen {
-		errMsg = errMsg[:protocol.MaxExtensionErrorLen]
-	}
+	errMsg = sanitizeExtensionText(errMsg, protocol.MaxExtensionErrorLen)
 	m.mu.Lock()
 	prev := m.samples[id]
 	m.samples[id] = protocol.ExtensionSample{
@@ -242,12 +279,17 @@ func (m *ExtensionManager) runOneshot(ctx context.Context, ext loadedExtension) 
 }
 
 func collectOneshot(parent context.Context, ext loadedExtension) (protocol.ExtensionSample, error) {
+	if err := checkExtensionPermissions(ext.dir, ext.manifestPath, ext.execPath); err != nil {
+		return protocol.ExtensionSample{}, fmt.Errorf("unsafe extension permissions: %w", err)
+	}
 	timeout := time.Duration(ext.manifest.TimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, ext.execPath, ext.manifest.Args...)
 	cmd.Dir = ext.dir
+	cmd.Env = sanitizedExtensionEnv()
+	configureExtensionProc(cmd)
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.Stdout = &limitedBuffer{buf: &stdout, max: maxExtensionOutputBytes + 1}
@@ -296,9 +338,17 @@ func (m *ExtensionManager) runPersistent(ctx context.Context, ext loadedExtensio
 	}
 }
 
-func (m *ExtensionManager) runPersistentSession(ctx context.Context, ext loadedExtension, interval, timeout time.Duration) error {
-	cmd := exec.CommandContext(ctx, ext.execPath, ext.manifest.Args...)
+func (m *ExtensionManager) runPersistentSession(parent context.Context, ext loadedExtension, interval, timeout time.Duration) error {
+	if err := checkExtensionPermissions(ext.dir, ext.manifestPath, ext.execPath); err != nil {
+		return fmt.Errorf("unsafe extension permissions: %w", err)
+	}
+	sessCtx, sessCancel := context.WithCancel(parent)
+	defer sessCancel()
+
+	cmd := exec.CommandContext(sessCtx, ext.execPath, ext.manifest.Args...)
 	cmd.Dir = ext.dir
+	cmd.Env = sanitizedExtensionEnv()
+	configureExtensionProc(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -313,38 +363,41 @@ func (m *ExtensionManager) runPersistentSession(ctx context.Context, ext loadedE
 
 	lineCh := make(chan string, 1)
 	errCh := make(chan error, 1)
+	readerDone := make(chan struct{})
 	go func() {
-		reader := bufio.NewReaderSize(stdout, maxExtensionOutputBytes+1024)
-		for {
-			line, rerr := reader.ReadString('\n')
-			if len(line) > maxExtensionOutputBytes {
-				errCh <- errors.New("stdout line exceeded 16 KiB limit")
-				return
-			}
-			if rerr != nil {
-				if trimmed := strings.TrimSpace(line); trimmed != "" && rerr == io.EOF {
-					lineCh <- trimmed
-				}
-				errCh <- rerr
-				return
-			}
-			trimmed := strings.TrimSpace(line)
+		defer close(readerDone)
+		scanner := bufio.NewScanner(stdout)
+		scanner.Buffer(make([]byte, 4096), maxExtensionOutputBytes)
+		for scanner.Scan() {
+			trimmed := strings.TrimSpace(scanner.Text())
 			if trimmed == "" {
 				continue
 			}
 			select {
 			case lineCh <- trimmed:
-			case <-ctx.Done():
+			case <-sessCtx.Done():
 				return
 			}
+		}
+		rerr := scanner.Err()
+		if rerr == nil {
+			rerr = io.EOF
+		}
+		select {
+		case errCh <- rerr:
+		case <-sessCtx.Done():
 		}
 	}()
 
 	cleanup := func() {
+		sessCancel()
 		_ = stdin.Close()
-		if cmd.Process != nil {
+		if cmd.Cancel != nil {
+			_ = cmd.Cancel()
+		} else if cmd.Process != nil {
 			_ = cmd.Process.Kill()
 		}
+		<-readerDone
 		_ = cmd.Wait()
 	}
 
@@ -355,10 +408,10 @@ func (m *ExtensionManager) runPersistentSession(ctx context.Context, ext loadedE
 		}
 		timer := time.NewTimer(timeout)
 		select {
-		case <-ctx.Done():
+		case <-sessCtx.Done():
 			timer.Stop()
 			cleanup()
-			return ctx.Err()
+			return sessCtx.Err()
 		case rerr := <-errCh:
 			timer.Stop()
 			cleanup()
@@ -376,9 +429,9 @@ func (m *ExtensionManager) runPersistentSession(ctx context.Context, ext loadedE
 			}
 		}
 		select {
-		case <-ctx.Done():
+		case <-sessCtx.Done():
 			cleanup()
-			return ctx.Err()
+			return sessCtx.Err()
 		case <-time.After(interval):
 		}
 	}
@@ -399,10 +452,7 @@ func parseExtensionPayload(raw []byte, kinds map[string]string) (protocol.Extens
 		switch kind {
 		case "string":
 			if s, ok := v.(string); ok {
-				if len(s) > protocol.MaxExtensionStringValueLen {
-					s = s[:protocol.MaxExtensionStringValueLen]
-				}
-				values[k] = s
+				values[k] = sanitizeExtensionText(s, protocol.MaxExtensionStringValueLen)
 			}
 		default: // gauge or counter
 			if f, ok := v.(float64); ok && !math.IsNaN(f) && !math.IsInf(f, 0) {
@@ -410,15 +460,27 @@ func parseExtensionPayload(raw []byte, kinds map[string]string) (protocol.Extens
 			}
 		}
 	}
-	errStr := strings.TrimSpace(out.Error)
-	if len(errStr) > protocol.MaxExtensionErrorLen {
-		errStr = errStr[:protocol.MaxExtensionErrorLen]
-	}
+	errStr := sanitizeExtensionText(strings.TrimSpace(out.Error), protocol.MaxExtensionErrorLen)
 	return protocol.ExtensionSample{
 		CollectedAt: &now,
 		Values:      values,
 		Error:       errStr,
 	}, nil
+}
+
+func sanitizeExtensionText(s string, maxBytes int) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			b.WriteByte(' ')
+			continue
+		}
+		if b.Len()+utf8.RuneLen(r) > maxBytes {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return strings.TrimSpace(b.String())
 }
 
 type limitedBuffer struct {

@@ -136,11 +136,12 @@ func ValidateExtensionManifest(m ExtensionManifest) error {
 	if !ValidExtensionID(m.ID) {
 		return fmt.Errorf("%w: invalid id %q", ErrInvalidExtension, m.ID)
 	}
-	if strings.TrimSpace(m.Name) == "" || len(m.Name) > MaxExtensionNameLen {
+	if strings.TrimSpace(m.Name) == "" || len(m.Name) > MaxExtensionNameLen || !validControlFree(m.Name) {
 		return fmt.Errorf("%w: invalid name", ErrInvalidExtension)
 	}
-	if len(m.Version) > MaxExtensionVersionLen || len(m.Description) > MaxExtensionDescLen {
-		return fmt.Errorf("%w: metadata too long", ErrInvalidExtension)
+	if len(m.Version) > MaxExtensionVersionLen || len(m.Description) > MaxExtensionDescLen ||
+		!validControlFree(m.Version) || !validControlFree(m.Description) {
+		return fmt.Errorf("%w: metadata invalid", ErrInvalidExtension)
 	}
 	if m.Mode != "oneshot" && m.Mode != "persistent" {
 		return fmt.Errorf("%w: invalid mode %q", ErrInvalidExtension, m.Mode)
@@ -162,11 +163,11 @@ func ValidateExtensionManifest(m ExtensionManifest) error {
 		if _, dup := metricKinds[met.Key]; dup {
 			return fmt.Errorf("%w: duplicate metric key %q", ErrInvalidExtension, met.Key)
 		}
-		if strings.TrimSpace(met.Label) == "" || len(met.Label) > MaxExtensionNameLen {
+		if strings.TrimSpace(met.Label) == "" || len(met.Label) > MaxExtensionNameLen || !validControlFree(met.Label) {
 			return fmt.Errorf("%w: invalid metric label for %q", ErrInvalidExtension, met.Key)
 		}
-		if len(met.Unit) > MaxExtensionUnitLen {
-			return fmt.Errorf("%w: metric unit too long for %q", ErrInvalidExtension, met.Key)
+		if len(met.Unit) > MaxExtensionUnitLen || !validControlFree(met.Unit) {
+			return fmt.Errorf("%w: invalid metric unit for %q", ErrInvalidExtension, met.Key)
 		}
 		if met.Kind != "gauge" && met.Kind != "counter" && met.Kind != "string" {
 			return fmt.Errorf("%w: invalid metric kind %q", ErrInvalidExtension, met.Kind)
@@ -182,8 +183,8 @@ func ValidateExtensionManifest(m ExtensionManifest) error {
 		}
 		metricKinds[met.Key] = met.Kind
 	}
-	if len(m.Widget.Title) > MaxExtensionNameLen {
-		return fmt.Errorf("%w: widget title too long", ErrInvalidExtension)
+	if len(m.Widget.Title) > MaxExtensionNameLen || !validControlFree(m.Widget.Title) {
+		return fmt.Errorf("%w: invalid widget title", ErrInvalidExtension)
 	}
 	if m.Widget.DefaultWidth != 1 && m.Widget.DefaultWidth != 2 {
 		return fmt.Errorf("%w: widget default_width must be 1 or 2", ErrInvalidExtension)
@@ -192,8 +193,9 @@ func ValidateExtensionManifest(m ExtensionManifest) error {
 		return fmt.Errorf("%w: widget blocks count must be 1..%d", ErrInvalidExtension, MaxBlocksPerWidget)
 	}
 	for i, blk := range m.Widget.Blocks {
-		if len(blk.Title) > MaxExtensionNameLen || len(blk.Unit) > MaxExtensionUnitLen {
-			return fmt.Errorf("%w: block[%d] metadata too long", ErrInvalidExtension, i)
+		if len(blk.Title) > MaxExtensionNameLen || len(blk.Unit) > MaxExtensionUnitLen ||
+			!validControlFree(blk.Title) || !validControlFree(blk.Unit) {
+			return fmt.Errorf("%w: block[%d] metadata invalid", ErrInvalidExtension, i)
 		}
 		switch blk.Type {
 		case "stat":
@@ -274,8 +276,8 @@ func ValidateExtensionSync(req ExtensionSyncRequest) error {
 	if err != nil {
 		return err
 	}
-	if len(req.ManifestHash) > 128 {
-		return fmt.Errorf("%w: manifest_hash too long", ErrInvalidExtension)
+	if len(req.ManifestHash) > 128 || (req.ManifestHash != "" && !validHexString(req.ManifestHash)) {
+		return fmt.Errorf("%w: manifest_hash invalid", ErrInvalidExtension)
 	}
 	if req.ManifestHash != "" && req.ManifestHash != expectedHash {
 		return fmt.Errorf("%w: manifest_hash mismatch", ErrInvalidExtension)
@@ -291,8 +293,8 @@ func validateExtensionSamples(samples map[string]ExtensionSample) error {
 		if !ValidExtensionID(extID) {
 			return fmt.Errorf("%w: invalid extension id %q", ErrInvalidReport, extID)
 		}
-		if len(sample.Error) > MaxExtensionErrorLen {
-			return fmt.Errorf("%w: extension %q error too long", ErrInvalidReport, extID)
+		if len(sample.Error) > MaxExtensionErrorLen || !validControlFree(sample.Error) {
+			return fmt.Errorf("%w: extension %q error invalid", ErrInvalidReport, extID)
 		}
 		if len(sample.Values) > MaxMetricsPerExtension {
 			return fmt.Errorf("%w: extension %q too many values", ErrInvalidReport, extID)
@@ -309,8 +311,8 @@ func validateExtensionSamples(samples map[string]ExtensionSample) error {
 			case int:
 			case int64:
 			case string:
-				if len(val) > MaxExtensionStringValueLen {
-					return fmt.Errorf("%w: extension %q metric %q string too long", ErrInvalidReport, extID, k)
+				if len(val) > MaxExtensionStringValueLen || !validControlFree(val) {
+					return fmt.Errorf("%w: extension %q metric %q string invalid", ErrInvalidReport, extID, k)
 				}
 			case nil:
 			default:

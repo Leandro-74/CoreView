@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/csv"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"coreview/internal/protocol"
 )
@@ -441,17 +443,53 @@ func readIntelGPU(devDir string) protocol.GPUStats {
 	return g
 }
 
+func findTrustedNvidiaSmiLinux() string {
+	for _, p := range []string{"/usr/bin/nvidia-smi", "/usr/local/bin/nvidia-smi"} {
+		info, err := os.Lstat(p)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			continue
+		}
+		if info.Mode().Perm()&0o022 != 0 || info.Mode().Perm()&0o111 == 0 {
+			continue
+		}
+		return p
+	}
+	return ""
+}
+
 func queryNvidiaSmi() ([]protocol.GPUStats, error) {
+	bin := findTrustedNvidiaSmiLinux()
+	if bin == "" {
+		return nil, os.ErrNotExist
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "nvidia-smi",
+	cmd := exec.CommandContext(ctx, bin,
 		"--query-gpu=index,name,utilization.gpu,power.draw,clocks.current.graphics,memory.used,memory.total,temperature.gpu",
 		"--format=csv,noheader,nounits")
-	out, err := cmd.Output()
-	if err != nil {
+	var buf bytes.Buffer
+	cmd.Stdout = &cappedBytesWriter{buf: &buf, max: 64 * 1024}
+	if err := cmd.Run(); err != nil {
 		return nil, err
 	}
-	return parseNvidiaSmiCSV(out), nil
+	return parseNvidiaSmiCSV(buf.Bytes()), nil
+}
+
+type cappedBytesWriter struct {
+	buf *bytes.Buffer
+	max int
+}
+
+func (w *cappedBytesWriter) Write(p []byte) (int, error) {
+	if w.buf.Len() < w.max {
+		rem := w.max - w.buf.Len()
+		if len(p) > rem {
+			w.buf.Write(p[:rem])
+		} else {
+			w.buf.Write(p)
+		}
+	}
+	return len(p), nil
 }
 
 func parseNvidiaSmiCSV(raw []byte) []protocol.GPUStats {
@@ -513,15 +551,22 @@ func parseNvidiaFloat(s string) (float64, bool) {
 		return 0, false
 	}
 	v, err := strconv.ParseFloat(s, 64)
-	if err != nil {
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, false
 	}
 	return v, true
 }
 
-func trimLen(s string, max int) string {
-	if len(s) <= max {
-		return s
+func trimLen(s string, maxBytes int) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		if b.Len()+utf8.RuneLen(r) > maxBytes {
+			break
+		}
+		b.WriteRune(r)
 	}
-	return s[:max]
+	return b.String()
 }

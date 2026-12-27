@@ -89,6 +89,28 @@ type Report struct {
 	ExtensionsHash    string                     `json:"extensions_hash,omitempty"`
 }
 
+func validControlFree(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func validHexString(s string) bool {
+	if len(s)%2 != 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
 func validFloatRange(p *float64, min, max float64) bool {
 	if p == nil {
 		return true
@@ -97,10 +119,10 @@ func validFloatRange(p *float64, min, max float64) bool {
 }
 
 func ValidateReport(r Report) error {
-	if r.BootID == "" || len(r.BootID) > MaxIDLength {
+	if r.BootID == "" || len(r.BootID) > MaxIDLength || !validControlFree(r.BootID) {
 		return fmt.Errorf("%w: boot_id", ErrInvalidReport)
 	}
-	if r.AgentStartID == "" || len(r.AgentStartID) > MaxIDLength {
+	if r.AgentStartID == "" || len(r.AgentStartID) > MaxIDLength || !validControlFree(r.AgentStartID) {
 		return fmt.Errorf("%w: agent_start_id", ErrInvalidReport)
 	}
 	if r.Seq == 0 {
@@ -148,8 +170,8 @@ func ValidateReport(r Report) error {
 		if g.Index < 0 {
 			return fmt.Errorf("%w: gpus[%d].index out of range", ErrInvalidReport, i)
 		}
-		if len(g.Name) > MaxDeviceNameLength || len(g.Vendor) > 64 {
-			return fmt.Errorf("%w: gpus[%d] metadata too long", ErrInvalidReport, i)
+		if len(g.Name) > MaxDeviceNameLength || len(g.Vendor) > 64 || !validControlFree(g.Name) || !validControlFree(g.Vendor) {
+			return fmt.Errorf("%w: gpus[%d] metadata invalid", ErrInvalidReport, i)
 		}
 		if !validFloatRange(g.UtilPercent, 0, 100) ||
 			!validFloatRange(g.VRAMPercent, 0, 100) ||
@@ -162,8 +184,8 @@ func ValidateReport(r Report) error {
 			return fmt.Errorf("%w: gpus[%d] vram_used_bytes > vram_total_bytes", ErrInvalidReport, i)
 		}
 	}
-	if len(r.ExtensionsHash) > 128 {
-		return fmt.Errorf("%w: extensions_hash too long", ErrInvalidReport)
+	if len(r.ExtensionsHash) > 128 || (r.ExtensionsHash != "" && !validHexString(r.ExtensionsHash)) {
+		return fmt.Errorf("%w: extensions_hash invalid", ErrInvalidReport)
 	}
 	if err := validateExtensionSamples(r.Extensions); err != nil {
 		return err

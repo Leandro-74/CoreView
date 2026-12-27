@@ -5,20 +5,23 @@ package collector
 import (
 	"encoding/binary"
 	"strconv"
-	"syscall"
 	"unsafe"
 
 	"github.com/shirou/gopsutil/v4/host"
+	"golang.org/x/sys/windows"
 )
 
 const systemTimeOfDayInformation = 3
 
 var (
-	modNtdll                  = syscall.NewLazyDLL("ntdll.dll")
-	procNtQuerySystemInfo     = modNtdll.NewProc("NtQuerySystemInformation")
+	modNtdll              = windows.NewLazySystemDLL("ntdll.dll")
+	procNtQuerySystemInfo = modNtdll.NewProc("NtQuerySystemInformation")
 )
 
 func windowsKernelBootFiletime() (uint64, bool) {
+	if err := procNtQuerySystemInfo.Find(); err != nil {
+		return 0, false
+	}
 	var buf [48]byte
 	r0, _, _ := procNtQuerySystemInfo.Call(
 		systemTimeOfDayInformation,

@@ -259,6 +259,14 @@ func MaybeRunService(dataDir string, intervalSeconds int) (bool, error) {
 	if err := ensureDir(dataDir); err != nil {
 		return true, err
 	}
+	for _, secretName := range []string{keyFileName, deviceFileName} {
+		p := filepath.Join(dataDir, secretName)
+		if info, statErr := os.Lstat(p); statErr == nil && info.Mode().IsRegular() {
+			if aclErr := restrictFilePermissions(p); aclErr != nil {
+				return true, fmt.Errorf("restrict permissions on %s: %w", p, aclErr)
+			}
+		}
+	}
 	logWriter, err := newRotatingFileWriter(filepath.Join(dataDir, "agent.log"), defaultLogMaxBytes)
 	if err != nil {
 		return true, fmt.Errorf("open service log file: %w", err)

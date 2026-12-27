@@ -52,12 +52,27 @@ func quoteWindowsArg(s string) string {
 	}
 	var b strings.Builder
 	b.WriteByte('"')
+	bs := 0
 	for _, r := range s {
-		if r == '"' {
-			b.WriteString(`\"`)
-		} else {
+		switch r {
+		case '\\':
+			bs++
+		case '"':
+			for i := 0; i < bs*2+1; i++ {
+				b.WriteByte('\\')
+			}
+			b.WriteByte('"')
+			bs = 0
+		default:
+			for i := 0; i < bs; i++ {
+				b.WriteByte('\\')
+			}
+			bs = 0
 			b.WriteRune(r)
 		}
+	}
+	for i := 0; i < bs*2; i++ {
+		b.WriteByte('\\')
 	}
 	b.WriteByte('"')
 	return b.String()

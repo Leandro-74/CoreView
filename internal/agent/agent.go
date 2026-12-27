@@ -81,6 +81,12 @@ func (c *Client) validateServerURL() error {
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return fmt.Errorf("invalid server URL %q", c.BaseURL)
 	}
+	if u.User != nil {
+		return errors.New("server URL must not contain embedded credentials")
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("server URL must not contain query or fragment")
+	}
 	switch u.Scheme {
 	case "https":
 		return nil
@@ -106,9 +112,7 @@ func ensureDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	// Best effort: tighten an existing directory too.
-	_ = restrictDirPermissions(dir)
-	return nil
+	return restrictDirPermissions(dir)
 }
 
 func writeSecretFile(path string, data []byte) error {
@@ -492,11 +496,16 @@ func clampInterval(sec int) int {
 }
 
 func flushSpool(ctx context.Context, client *Client, priv ed25519.PrivateKey, deviceID, spoolPath string) (protocol.Ack, bool, bool, error) {
-	data, err := os.ReadFile(spoolPath)
+	f, err := os.Open(spoolPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return protocol.Ack{}, false, false, nil
 		}
+		return protocol.Ack{}, false, false, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxSpoolBytes+64*1024))
+	_ = f.Close()
+	if err != nil {
 		return protocol.Ack{}, false, false, err
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
